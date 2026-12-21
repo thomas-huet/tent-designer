@@ -17,17 +17,18 @@ button,select,input{font:inherit;color:var(--ink);background:var(--card);border:
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}input[type=number]{width:70px}
 #msg{color:var(--fab);white-space:pre-wrap;font-weight:600}
 #panels{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
-figure{margin:0;padding:10px;background:var(--card);border:1px solid var(--line);width:min(100%,340px);box-sizing:border-box;break-inside:avoid}
-svg{width:100%;max-height:420px}
-@media print{textarea,canvas,.bar,h1{display:none}}
+figure{margin:0;padding:10px;background:var(--card);border:1px solid var(--line);width:100%;box-sizing:border-box;break-inside:avoid}
+figure svg{width:100%;max-height:80vh}.coords{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}#print{display:none}
+@page{margin:10mm}@media print{:root,body{background:#fff;color:#000;padding:0;--card:#fff}body>*:not(#print){display:none}#print{display:block}.page{break-after:page}figure{border:0;break-after:page}figure svg{max-height:170mm}}
 </style></head><body>
 <h1>Tent pattern workshop</h1>
 <div class="top"><div><textarea id="src" spellcheck="false" aria-label="Tent description"></textarea>
 <div class="bar"><button id="go">Build tent</button><select id="ex" aria-label="Example"><option value="0">Simple dome</option><option value="1">Lightweight tent</option></select><span>Ctrl+Enter also builds. Units are cm.</span></div><div id="msg" role="status"></div></div>
 <div><canvas id="cv" aria-label="3D view, drag to rotate"></canvas><div class="bar"><label><input type="checkbox" id="fab" checked> Show fabric</label><span>Drag to rotate, scroll to zoom.</span></div></div></div>
 <h2>Panels to cut</h2>
-<div class="bar"><label>Seam allowance (cm) <input type="number" id="sa" value="1.5" min="0" step="0.5"></label><span>Solid line: cut. Dashed line: sew. Panels are seen from the outside.</span></div>
-<div id="panels"></div>
+<div class="bar"><label>Seam allowance (cm) <input type="number" id="sa" value="1.5" min="0" step="0.5"></label><label>Print <select id="mode"><option value="sheets">measurement sheets</option><option value="full">full size, tiled</option></select></label><span id="count"></span></div>
+<p>To print or save as PDF, use Export → PDF on this artifact, at 100% scale. Solid line: cut. Dashed line: sew. Coordinates are x, y in cm on the sewing line, from the top left corner of the cut piece.</p><div hidden></div>
+</div><div id="panels"></div><div id="print"></div>
 <script>
 const EX=[`// simple dome with two crossing poles, rectangular base 1mx2m
 A = anchor(0, 0)
@@ -58,10 +59,12 @@ edge(C, g)
 edge(D, g)
 t = pole(f, g, 90)
 equality_constraint(mid(s), mid(t))`];
-const $=id=>document.getElementById(id),N=16,R=5;
+const $=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 
+// ---------- Reading the description ----------
+// Returns points (P), which are fixed, poles, edges, connectors, merges and base.
 function parse(src){
  const P=[],fix=[],poles=[],edges=[],hubs=[],merge=[],env={};let base=null;
  const add=(p=[0,0,0],f=false)=>(P.push(p),fix.push(f),P.length-1);
@@ -81,9 +84,9 @@ function parse(src){
     case'anchor':return{i:add([num(a[0]),num(a[1]),0],true)};
     case'free':return{i:add()};
     case'pole':{const A=pt(a[0]),B=pt(a[1]),L=num(a[2]);if(!(L>0))fail('pole length must be positive');
-     const ids=[A.i];for(let j=1;j<N;j++)ids.push(add());ids.push(B.i);
+     const count=Math.max(2,2*Math.round(L/2)),ids=[A.i];for(let j=1;j<count;j++)ids.push(add());ids.push(B.i);
      const p={ids,L,A,B};poles.push(p);return p}
-    case'mid':return a[0]&&a[0].ids?{i:a[0].ids[N/2]}:fail('mid() needs a pole');
+    case'mid':return a[0]&&a[0].ids?{i:a[0].ids[(a[0].ids.length-1)/2]}:fail('mid() needs a pole');
     case'edge':edges.push([pt(a[0]).i,pt(a[1]).i]);return;
     case'base':base=a.map(v=>pt(v).i);return;
     case'equality_constraint':merge.push([pt(a[0]).i,pt(a[1]).i]);return;
@@ -101,49 +104,171 @@ function parse(src){
  return{P,fix,poles,edges,hubs,merge,base};
 }
 
-function simulate(m){
- const{P,fix,poles,edges,hubs}=m,par=P.map((_,i)=>i);
- const find=i=>par[i]===i?i:par[i]=find(par[i]);
- for(const[a,b]of m.merge){const x=find(a),y=find(b);if(x!==y){par[y]=x;if(fix[y]){fix[x]=true;P[x]=P[y]}}}
- // initial guess: unknown joints average their neighbours, poles start bulging upward
- const hubOf={};hubs.forEach(h=>h.s.forEach(s=>hubOf[s.i]=h.c));
- const g=i=>find(hubOf[i]??i),links=[...poles.map(p=>[p.A.i,p.B.i]),...edges].map(l=>l.map(g));
- const anchors=m.base.map(find),mean=l=>[0,1,2].map(d=>l.reduce((s,p)=>s+p[d],0)/l.length);
- const unknown=[...new Set(links.flat())].filter(i=>!fix[i]),c0=mean(anchors.map(i=>P[i]));
- unknown.forEach(i=>P[i]=c0);
- for(let it=0;it<200;it++)for(const i of unknown){const n=links.flatMap(([a,b])=>a===i?[P[b]]:b===i?[P[a]]:[]);if(n.length)P[i]=mean(n)}
- unknown.forEach(i=>P[i]=[P[i][0],P[i][1],60]);
- for(const h of hubs)for(const s of h.s){
-  const c=P[find(h.c)],p=poles.find(p=>p.A===s||p.B===s);
-  const o=p?P[g((p.A===s?p.B:p.A).i)]:c,dx=o[0]-c[0],dy=o[1]-c[1],d=Math.hypot(dx,dy)||1;
-  P[find(s.i)]=[c[0]+R*dx/d,c[1]+R*dy/d,c[2]]}
- for(const p of poles){
-  const a=P[find(p.A.i)],b=P[find(p.B.i)],h=.4*Math.sqrt(Math.max(0,p.L**2-dist(a,b)**2));
-  for(let j=1;j<N;j++){const q=lerp(a,b,j/N);q[2]+=h*Math.sin(Math.PI*j/N);P[find(p.ids[j])]=q}}
- const len=[],bend=[];
- for(const p of poles){
-  const ids=p.ids.map(find);p.n=ids;
-  for(let j=0;j<N;j++)len.push([ids[j],ids[j+1],p.L/N]);
-  for(let j=1;j<N;j++)bend.push([ids[j-1],ids[j],ids[j+1],.5]);
-  if(p.A.hub!==undefined)bend.push([find(p.A.hub),ids[0],ids[1],R/(R+p.L/N)]);
-  if(p.B.hub!==undefined)bend.push([find(p.B.hub),ids[N],ids[N-1],R/(R+p.L/N)]);
- }
- for(const h of hubs){const s=h.s.map(s=>find(s.i));
-  s.forEach((i,j)=>len.push([find(h.c),i,R],[i,s[(j+1)%3],R*Math.sqrt(3)]))}
- const X=P.map(p=>[...p]),old=P.map(p=>[...p]);
- for(let step=0;step<2500;step++){
-  X.forEach((p,i)=>{if(fix[i])return;for(let d=0;d<3;d++){const v=(p[d]-old[i][d])*.95;old[i][d]=p[d];p[d]+=v}p[2]+=.001});
-  for(let it=0;it<8;it++){
-   for(const[a,b,c,t]of bend)for(let d=0;d<3;d++){
-    const C=.12*(X[b][d]-(1-t)*X[a][d]-t*X[c][d])/(1+t*t+(1-t)**2);
-    if(!fix[b])X[b][d]-=C;if(!fix[a])X[a][d]+=C*(1-t);if(!fix[c])X[c][d]+=C*t}
-   for(const[a,b]of edges){const i=find(a),j=find(b);for(let d=0;d<3;d++){const f=(X[j][d]-X[i][d])*.0002;if(!fix[i])X[i][d]+=f;if(!fix[j])X[j][d]-=f}}
-   for(const[a,b,l]of len){const r=dist(X[a],X[b]),w=(fix[a]?0:1)+(fix[b]?0:1);if(!w||r<1e-9)continue;
-    for(let d=0;d<3;d++){const c=(X[b][d]-X[a][d])*(r-l)/r/w;if(!fix[a])X[a][d]+=c;if(!fix[b])X[b][d]-=c}}
-   X.forEach(p=>{if(p[2]<0)p[2]=0});
+// ---------- Physics ----------
+// Poles are chains of ~1 cm segments. We look for the shape with the least energy:
+// bending energy + a strong penalty for changing length + a fading pull along edges.
+const HUB_ARM = 5;            // length of each connector arm (cm)
+const BEND_STIFFNESS = 1000;  // resistance of a pole to bending
+const STRETCH_STIFFNESS = 200;// resistance of a pole to stretching
+const EDGE_PULL_START = 0.5;  // strong at first, so free poles settle the right way round
+const EDGE_PULL_END = 0.0001; // then negligible, too weak to bend anything
+const ITERATIONS = 6000;
+
+// Factorise a sparse symmetric matrix (one Map per row), least connected node first
+// so that it stays sparse. Returns a function solving matrix * x = rhs.
+function factorise(rows, unknowns){
+ const remaining=new Set(unknowns), steps=[];
+ while(remaining.size){
+  let pivot, fewest=Infinity;
+  for(const i of remaining){ if(rows[i].size<fewest){fewest=rows[i].size;pivot=i} if(fewest<=3)break }
+  remaining.delete(pivot);
+  const diagonal=rows[pivot].get(pivot);
+  const column=[...rows[pivot]].filter(([j])=>j!==pivot);
+  for(const [j,value] of column){
+   rows[j].delete(pivot);
+   for(const [k,other] of column) rows[j].set(k,(rows[j].get(k)||0)-value*other/diagonal);
   }
+  steps.push({pivot,diagonal,column:column.map(([j,v])=>[j,v/diagonal])});
  }
- m.X=X;m.find=find;
+ return rhs=>{
+  for(const {pivot,column} of steps) for(const [j,f] of column) rhs[j]-=f*rhs[pivot];
+  for(let s=steps.length-1;s>=0;s--){
+   const {pivot,diagonal,column}=steps[s];
+   let value=rhs[pivot]/diagonal;
+   for(const [j,f] of column) value-=f*rhs[j];
+   rhs[pivot]=value;
+  }
+  return rhs;
+ };
+}
+
+function simulate(model){
+ const {P:position,fix:isFixed,poles,edges,hubs}=model;
+
+ // 1. Merge the points joined by equality_constraint (union-find)
+ const parent=position.map((_,i)=>i);
+ const find=i=>parent[i]??i, root=i=>find(i)===i?i:root(find(i));
+ for(const [a,b] of model.merge){
+  const keep=root(a), drop=root(b);
+  if(keep===drop)continue;
+  parent[drop]=keep;
+  if(isFixed[drop]){isFixed[keep]=true;position[keep]=position[drop]}
+ }
+
+ // 2. Initial guess: each joint at the average of its neighbours, raised well above ground
+ const hubOf={}; hubs.forEach(h=>h.s.forEach(slot=>hubOf[slot.i]=h.c));
+ const joint=i=>root(hubOf[i]??i);
+ const links=[...poles.map(p=>[p.A.i,p.B.i]),...edges].map(l=>l.map(joint));
+ const average=list=>[0,1,2].map(d=>list.reduce((sum,p)=>sum+p[d],0)/list.length);
+ const loose=[...new Set(links.flat())].filter(i=>!isFixed[i]);
+ const centre=average(model.base.map(i=>position[root(i)]));
+ loose.forEach(i=>position[i]=centre);
+ for(let pass=0;pass<200;pass++) for(const i of loose){
+  const near=links.flatMap(([a,b])=>a===i?[position[b]]:b===i?[position[a]]:[]);
+  if(near.length)position[i]=average(near);
+ }
+ loose.forEach(i=>position[i]=[position[i][0],position[i][1],90]);
+
+ // 3. Energy terms. A bend keeps three consecutive nodes in line,
+ //    a length keeps two nodes at a given distance.
+ const bends=[], lengths=[];
+ const addChain=(nodes,segment,stiffness)=>{
+  for(let j=0;j+1<nodes.length;j++) lengths.push([nodes[j],nodes[j+1],segment,STRETCH_STIFFNESS]);
+  for(let j=1;j+1<nodes.length;j++) bends.push([nodes[j-1],nodes[j],nodes[j+1],stiffness]);
+ };
+ // connectors: three short stiff arms, 120 degrees apart
+ const armEnd={};
+ for(const hub of hubs){
+  const c=root(hub.c);
+  const tips=hub.s.map(slot=>{
+   const tip=root(slot.i);
+   const pole=poles.find(p=>p.A===slot||p.B===slot);
+   const target=pole?position[joint((pole.A===slot?pole.B:pole.A).i)]:position[c];
+   const dx=target[0]-position[c][0], dy=target[1]-position[c][1], d=Math.hypot(dx,dy)||1;
+   position[tip]=[position[c][0]+HUB_ARM*dx/d, position[c][1]+HUB_ARM*dy/d, position[c][2]];
+   const arm=[c];
+   for(let j=1;j<HUB_ARM;j++) arm.push(position.push(lerp(position[c],position[tip],j/HUB_ARM))-1);
+   arm.push(tip);
+   addChain(arm,1,10*BEND_STIFFNESS);
+   armEnd[tip]=arm[HUB_ARM-1];
+   return tip;
+  });
+  tips.forEach((tip,j)=>lengths.push([tip,tips[(j+1)%3],HUB_ARM*Math.sqrt(3),10*STRETCH_STIFFNESS]));
+ }
+ for(const pole of poles){
+  const nodes=pole.ids.map(root), count=nodes.length-1;
+  pole.full=nodes;
+  const start=position[nodes[0]], end=position[nodes[count]];
+  const bulge=0.4*Math.sqrt(Math.max(0,pole.L**2-dist(start,end)**2));
+  for(let j=1;j<count;j++){
+   const point=lerp(start,end,j/count);
+   point[2]+=bulge*Math.sin(Math.PI*j/count);
+   position[nodes[j]]=point;
+  }
+  addChain(nodes,pole.L/count,BEND_STIFFNESS);
+  // a pole leaves a connector in line with its arm
+  if(nodes[0] in armEnd) bends.push([armEnd[nodes[0]],nodes[0],nodes[1],BEND_STIFFNESS]);
+  if(nodes[count] in armEnd) bends.push([armEnd[nodes[count]],nodes[count],nodes[count-1],BEND_STIFFNESS]);
+  // fewer points (about every 8 cm, always including the middle) for drawing and fabric
+  pole.n=nodes.filter((_,j)=>j===0||j===count||j===count/2||(j%8===0&&Math.abs(j-count/2)>3&&count-j>3));
+ }
+
+ // 4. The matrix of the quadratic part never changes, so factorise it once
+ const X=position.map(p=>[...p]);
+ const unknowns=[...new Set([...lengths.flatMap(l=>[l[0],l[1]]),...edges.flat().map(root)])].filter(i=>!isFixed[i]);
+ const rows=X.map(()=>new Map()), fromFixed=X.map(()=>[0,0,0]);
+ const DAMPING=0.001;
+ unknowns.forEach(i=>rows[i].set(i,DAMPING));
+ const addTerm=(nodes,coefficients,weight)=>nodes.forEach((r,a)=>{
+  if(isFixed[r])return;
+  nodes.forEach((c,b)=>{
+   const value=weight*coefficients[a]*coefficients[b];
+   if(isFixed[c]) for(let d=0;d<3;d++) fromFixed[r][d]-=value*X[c][d];
+   else rows[r].set(c,(rows[r].get(c)||0)+value);
+  });
+ });
+ bends.forEach(([a,b,c,w])=>addTerm([a,b,c],[1,-2,1],w));
+ lengths.forEach(([a,b,,w])=>addTerm([a,b],[-1,1],w));
+ const solve=factorise(rows,unknowns);
+
+ // 5. Simulation loop, with momentum to converge faster
+ let previous=X.map(p=>[...p]), momentumAge=0;
+ for(let iteration=0;iteration<ITERATIONS;iteration++){
+  const momentum=momentumAge/(momentumAge+3);
+  const guess=X.map((p,i)=>p.map((v,d)=>v+momentum*(v-previous[i][d])));
+  const rhs=[0,1,2].map(d=>{const column=new Float64Array(X.length);
+   for(const i of unknowns) column[i]=fromFixed[i][d]+DAMPING*guess[i][d];
+   return column});
+
+  // each segment asks to have its rest length, in its current direction
+  for(const [a,b,rest,weight] of lengths){
+   const current=dist(guess[a],guess[b])||1;
+   for(let d=0;d<3;d++){
+    const wanted=weight*rest*(guess[b][d]-guess[a][d])/current;
+    rhs[d][a]-=wanted; rhs[d][b]+=wanted;
+   }
+  }
+  // edges pull their ends together, less and less
+  const pull=Math.max(EDGE_PULL_END,EDGE_PULL_START*Math.exp(-iteration/200));
+  for(const edge of edges){
+   const [a,b]=edge.map(root), current=dist(guess[a],guess[b])||1;
+   for(let d=0;d<3;d++){
+    const force=pull*(guess[b][d]-guess[a][d])/current;
+    rhs[d][a]+=force; rhs[d][b]-=force;
+   }
+  }
+  rhs.forEach(solve);
+
+  previous=X.map(p=>[...p]);
+  let progress=0;
+  for(const i of unknowns){
+   const next=[rhs[0][i],rhs[1][i],Math.max(0,rhs[2][i])]; // stay above the ground
+   for(let d=0;d<3;d++) progress+=(next[d]-guess[i][d])*(next[d]-X[i][d]);
+   X[i]=next;
+  }
+  momentumAge=progress<0?0:momentumAge+1; // drop the momentum when it overshoots
+ }
+ model.X=X; model.find=root;
 }
 
 // Panels are the regions between poles, edges and base sides, seen from the base centre.
@@ -151,7 +276,7 @@ function fabric(m){
  const{X,find}=m,V=X.map(p=>[...p]),seg=new Map();
  const key=(a,b)=>a<b?a+','+b:b+','+a,join=(a,b)=>{if(a!==b)seg.set(key(a,b),[a,b])};
  const line=(a,b)=>{let prev=a;for(let j=1;j<=16;j++){const i=j<16?V.push(lerp(V[a],V[b],j/16))-1:b;join(prev,i);prev=i}};
- m.poles.forEach(p=>{for(let j=0;j<N;j++)join(p.n[j],p.n[j+1])});
+ m.poles.forEach(p=>{for(let j=0;j+1<p.n.length;j++)join(p.n[j],p.n[j+1])});
  m.hubs.forEach(h=>h.s.forEach(s=>join(find(h.c),find(s.i))));
  m.edges.forEach(([a,b])=>line(find(a),find(b)));
  const B=m.base.map(find);B.forEach((a,j)=>line(a,B[(j+1)%B.length]));
@@ -180,6 +305,7 @@ function fabric(m){
  return{V,faces};
 }
 
+// Cut a panel outline into triangles, then lay them flat one by one, keeping their 3D side lengths.
 function flatten(loop,V,Q,cr){
  const poly=[...loop],tris=[];
  while(poly.length>2){
@@ -208,27 +334,69 @@ function flatten(loop,V,Q,cr){
  return{loop,tris,area,flat:loop.map(i=>at[i]||[0,0])};
 }
 
+// ---------- Flat patterns ----------
+// Turn a panel so that it is as low as possible, and add the seam allowance.
+// All coordinates are in cm, starting at the top left corner.
+function layout(face,allowance){
+ let best, bestHeight=Infinity;
+ for(let degrees=0;degrees<360;degrees+=2){
+  const c=Math.cos(degrees*Math.PI/180), s=Math.sin(degrees*Math.PI/180);
+  const turned=face.flat.map(([x,y])=>[c*x-s*y,-(s*x+c*y)]);
+  const ys=turned.map(p=>p[1]), height=Math.max(...ys)-Math.min(...ys);
+  if(height<bestHeight){bestHeight=height;best=turned}
+ }
+ const n=best.length;
+ const normal=j=>{const a=best[j],b=best[(j+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[(b[1]-a[1])/l,-(b[0]-a[0])/l]};
+ const cut=best.map((p,j)=>{const a=normal((j+n-1)%n),b=normal(j),k=allowance/Math.max(.3,1+a[0]*b[0]+a[1]*b[1]);
+  return[p[0]+(a[0]+b[0])*k,p[1]+(a[1]+b[1])*k]});
+ const left=Math.min(...cut.map(p=>p[0])), top=Math.min(...cut.map(p=>p[1]));
+ const shift=list=>list.map(p=>[p[0]-left,p[1]-top]);
+ const outline=shift(cut);
+ // points to measure: the corners, plus one every 20 cm or so along curved sides
+ const marks=[];let run=Infinity;
+ best.forEach((p,j)=>{
+  const a=normal((j+n-1)%n),b=normal(j),turn=a[0]*b[0]+a[1]*b[1];
+  if(j)run+=Math.hypot(p[0]-best[j-1][0],p[1]-best[j-1][1]);
+  if(face.corner[j]||turn<.85||(run>20&&turn<.9999)){marks.push(j);run=0}
+ });
+ return{outline,sew:shift(best),marks,width:Math.max(...outline.map(p=>p[0])),height:Math.max(...outline.map(p=>p[1]))};
+}
+const points=list=>list.map(p=>p.map(v=>v.toFixed(1)).join()).join(' ');
+function shapes(panel){
+ return`<polygon points="${points(panel.outline)}" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/><polygon points="${points(panel.sew)}" fill="none" stroke="currentColor" stroke-dasharray="5" vector-effect="non-scaling-stroke"/>`;
+}
+// One drawing per panel with numbered points and their coordinates
+function sheet(panel,k){
+ const size=Math.max(panel.width,panel.height)/40;
+ const numbers=panel.marks.map((j,m)=>`<text x="${panel.sew[j][0]}" y="${panel.sew[j][1]}" font-size="${size}" fill="currentColor">${m+1}</text>`).join('');
+ const table=panel.marks.map((j,m)=>`<span><b>${m+1}</b>: ${panel.sew[j][0].toFixed(1)}, ${panel.sew[j][1].toFixed(1)}</span>`).join('');
+ return`<figure><b>Panel ${k+1}</b>, ${panel.width.toFixed(0)} × ${panel.height.toFixed(0)} cm<svg viewBox="${-size} ${-size} ${panel.width+2*size} ${panel.height+2*size}">${shapes(panel)}${numbers}</svg><div class="coords">${table}</div></figure>`;
+}
+// Full-size pages of 19 × 25 cm, to tape together (fits A4 and Letter)
+function tiles(panel,k){
+ const W=19,H=25,pages=[];
+ const inside=(x,y)=>panel.outline.reduce((odd,a,j,l)=>{const b=l[(j+1)%l.length];
+  return(a[1]>y)!==(b[1]>y)&&x<a[0]+(y-a[1])/(b[1]-a[1])*(b[0]-a[0])?!odd:odd},false);
+ for(let row=0;row*H<panel.height;row++)for(let col=0;col*W<panel.width;col++){
+  const x=col*W,y=row*H;
+  let used=panel.outline.some(p=>p[0]>=x&&p[0]<=x+W&&p[1]>=y&&p[1]<=y+H);
+  for(let i=0;i<=8&&!used;i++)for(let j=0;j<=8;j++)used||=inside(x+W*i/8,y+H*j/8);
+  if(used)pages.push(`<div class="page"><svg width="190mm" height="250mm" viewBox="${x} ${y} ${W} ${H}">${shapes(panel)}<rect x="${x}" y="${y}" width="${W}" height="${H}" fill="none" stroke="#999" stroke-width=".05"/><text x="${x+.5}" y="${y+1}" font-size=".6">Panel ${k+1}, row ${row+1}, column ${col+1}</text></svg></div>`);
+ }
+ return pages;
+}
 function drawPanels(){
- if(!model)return;const sa=Math.max(0,+$('sa').value||0);
- $('panels').innerHTML=model.faces.map((f,k)=>{
-  // turn each panel to its flattest orientation
-  let best,bh=1e18;
-  for(let d=0;d<360;d+=2){const c=Math.cos(d*Math.PI/180),s=Math.sin(d*Math.PI/180),p=f.flat.map(([x,y])=>[c*x-s*y,s*x+c*y]);
-   const ys=p.map(q=>q[1]),h=Math.max(...ys)-Math.min(...ys),low=ys.filter(y=>y<Math.min(...ys)+2).length;
-   if(h-low*.01<bh){bh=h-low*.01;best=p}}
-  const p=best.map(([x,y])=>[x,-y]),n=p.length;
-  const nor=j=>{const a=p[j],b=p[(j+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]};
-  const cut=p.map((q,j)=>{const a=nor((j+n-1)%n),b=nor(j),s=sa/Math.max(.3,1+a[0]*b[0]+a[1]*b[1]);return[q[0]+(a[0]+b[0])*s,q[1]+(a[1]+b[1])*s]});
-  const xs=cut.map(q=>q[0]),ys=cut.map(q=>q[1]),x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(...ys)-y0,fs=Math.max(w,h)/28;
-  const corners=p.map((_,j)=>j).filter(j=>f.corner[j]||Math.abs(nor(j)[0]*nor((j+n-1)%n)[0]+nor(j)[1]*nor((j+n-1)%n)[1])<.85);
-  const labels=corners.map((s,c)=>{const e=corners[(c+1)%corners.length];let L=0,pts=[p[s]];
-   for(let j=s;j!==e;j=(j+1)%n){const q=p[(j+1)%n];L+=Math.hypot(q[0]-p[j][0],q[1]-p[j][1]);pts.push(q)}
-   if(L<8)return'';const i=pts.length>>1,a=pts[i-1],b=pts[i];
-   return`<text x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2}">${L.toFixed(1)}</text>`}).join('');
-  const str=a=>a.map(q=>q.map(v=>v.toFixed(1))).join(' ');
-  return`<figure><b>Panel ${k+1}</b><br>${w.toFixed(0)} × ${h.toFixed(0)} cm with allowance, ${(f.area/1e4).toFixed(2)} m²<svg viewBox="${x0-fs*2} ${y0-fs*2} ${w+fs*4} ${h+fs*4}"><polygon points="${str(cut)}" fill="#e8702a33" stroke="currentColor" vector-effect="non-scaling-stroke"/><polygon points="${str(p)}" fill="none" stroke="currentColor" stroke-dasharray="4" vector-effect="non-scaling-stroke"/><g fill="currentColor" font-size="${fs}" text-anchor="middle">${labels}</g></svg></figure>`}).join('');
+ if(!model)return;
+ const allowance=Math.max(0,+$('sa').value||0);
+ const panels=model.faces.map(f=>layout(f,allowance));
+ $('panels').innerHTML=panels.map(sheet).join('');
+ const full=$('mode').value==='full';
+ const pages=full?panels.flatMap(tiles):[];
+ $('print').innerHTML=full?pages.join(''):$('panels').innerHTML;
+ $('count').textContent=(full?pages.length:panels.length)+' pages to print';
 }
 
+// ---------- 3D view ----------
 const cv=$('cv'),ctx=cv.getContext('2d');let model,yaw=-.7,pitch=.45,zoom=1;
 function draw(){
  const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*d;cv.height=H*d;ctx.scale(d,d);
@@ -243,7 +411,7 @@ function draw(){
  path([...B,B[0]]);ctx.fillStyle='#7f98a433';ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
  if($('fab').checked)faces.forEach((f,k)=>f.tris.forEach(t=>items.push([depth(t),()=>{path(t);ctx.closePath();ctx.fillStyle=ctx.strokeStyle=`hsl(24 80% ${48+(k%3)*9}% / .85)`;ctx.lineWidth=.5;ctx.fill();ctx.stroke()}])));
  const stroke=(ids,w,dash)=>items.push([depth(ids)-2,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
- m.poles.forEach(p=>{for(let j=0;j<N;j++)stroke([p.n[j],p.n[j+1]],3,[])});
+ m.poles.forEach(p=>{for(let j=0;j+1<p.n.length;j++)stroke([p.n[j],p.n[j+1]],3,[])});
  m.edges.forEach(e=>stroke(e.map(m.find),1.5,[5,4]));
  items.sort((a,b)=>b[0]-a[0]).forEach(i=>i[1]());
  ctx.font='600 15px Barlow,sans-serif';ctx.textAlign='center';ctx.fillStyle=ink;
@@ -254,7 +422,7 @@ function build(){
  $('msg').textContent='Simulating…';
  setTimeout(()=>{try{
   const m=parse($('src').value);simulate(m);model={m,...fabric(m)};
-  const bad=m.poles.flatMap((p,k)=>{let L=0;for(let j=0;j<N;j++)L+=dist(m.X[p.n[j]],m.X[p.n[j+1]]);return Math.abs(L/p.L-1)<.03?[]:[`Pole ${k+1} could not keep its length (${L.toFixed(0)} instead of ${p.L} cm). Check the distances between its ends.`]});
+  const bad=m.poles.flatMap((p,k)=>{let L=0;for(let j=0;j+1<p.full.length;j++)L+=dist(m.X[p.full[j]],m.X[p.full[j+1]]);return Math.abs(L/p.L-1)<.03?[]:[`Pole ${k+1} could not keep its length (${L.toFixed(0)} instead of ${p.L} cm). Check the distances between its ends.`]});
   const h=Math.max(...m.X.map(p=>p[2]));
   $('msg').textContent=[`Height ${h.toFixed(0)} cm, ${model.faces.length} panels.`,...bad].join('\n');
   draw();drawPanels();
@@ -264,7 +432,7 @@ let last;
 cv.onpointerdown=e=>{last=e;cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv.onpointercancel=()=>last=null;
 cv.onpointermove=e=>{if(!last)return;yaw+=(e.clientX-last.clientX)*.01;pitch=Math.max(-.1,Math.min(1.57,pitch+(e.clientY-last.clientY)*.01));last=e;draw()};
 cv.onwheel=e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*.001);draw()};
-$('go').onclick=build;$('fab').onchange=draw;$('sa').oninput=drawPanels;onresize=draw;
+$('go').onclick=build;$('fab').onchange=draw;$('sa').oninput=$('mode').onchange=drawPanels;onresize=draw;
 $('ex').onchange=e=>{$('src').value=EX[e.target.value];build()};
 $('src').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))build()};
 $('src').value=EX[0];build();
