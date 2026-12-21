@@ -1,0 +1,271 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tent pattern workshop</title>
+<meta name="claude:search" content="A tent design tool. Describe bendable poles in text, see the simulated frame in 3D, and get flat fabric panels to cut and sew.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#17323f;--line:#b9c8ce;--fab:#e8702a;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#10242d;--card:#173440;--ink:#e3eef1;--line:#3b5b68}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#10242d;--card:#173440;--ink:#e3eef1;--line:#3b5b68}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px Barlow,sans-serif}
+h1{margin:0 0 12px;font-size:26px}h2{font-size:19px}
+.top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
+textarea,canvas{width:100%;box-sizing:border-box;height:420px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+textarea{font:13px/1.5 monospace;padding:10px;white-space:pre}canvas{touch-action:none;cursor:grab}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+#go{background:var(--fab);border-color:var(--fab);color:#17323f;font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}input[type=number]{width:70px}
+#msg{color:var(--fab);white-space:pre-wrap;font-weight:600}
+#panels{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+figure{margin:0;padding:10px;background:var(--card);border:1px solid var(--line);width:min(100%,340px);box-sizing:border-box;break-inside:avoid}
+svg{width:100%;max-height:420px}
+@media print{textarea,canvas,.bar,h1{display:none}}
+</style></head><body>
+<h1>Tent pattern workshop</h1>
+<div class="top"><div><textarea id="src" spellcheck="false" aria-label="Tent description"></textarea>
+<div class="bar"><button id="go">Build tent</button><select id="ex" aria-label="Example"><option value="0">Simple dome</option><option value="1">Lightweight tent</option></select><span>Ctrl+Enter also builds. Units are cm.</span></div><div id="msg" role="status"></div></div>
+<div><canvas id="cv" aria-label="3D view, drag to rotate"></canvas><div class="bar"><label><input type="checkbox" id="fab" checked> Show fabric</label><span>Drag to rotate, scroll to zoom.</span></div></div></div>
+<h2>Panels to cut</h2>
+<div class="bar"><label>Seam allowance (cm) <input type="number" id="sa" value="1.5" min="0" step="0.5"></label><span>Solid line: cut. Dashed line: sew. Panels are seen from the outside.</span></div>
+<div id="panels"></div>
+<script>
+const EX=[`// simple dome with two crossing poles, rectangular base 1mx2m
+A = anchor(0, 0)
+B = anchor(0, 200)
+C = anchor(100, 200)
+D = anchor(100, 0)
+base(A, B, C, D)
+u = pole(A, C, 350) // poles are 3.5m long
+v = pole(B, D, 350)
+equality_constraint(mid(u), mid(v))`,`// optimized lightweight tent
+A = anchor(0, 0)
+B = anchor(0, 200)
+C = anchor(100, 200)
+D = anchor(100, 0)
+base(A, B, C, D)
+(u, v, w) = triple_connector()
+(x, y, z) = triple_connector()
+pole(A, u, 70)
+pole(D, v, 70)
+pole(B, x, 70)
+pole(C, y, 70)
+s = pole(w, z, 300)
+f = free()
+edge(A, f)
+edge(B, f)
+g = free()
+edge(C, g)
+edge(D, g)
+t = pole(f, g, 90)
+equality_constraint(mid(s), mid(t))`];
+const $=id=>document.getElementById(id),N=16,R=5;
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+
+function parse(src){
+ const P=[],fix=[],poles=[],edges=[],hubs=[],merge=[],env={};let base=null;
+ const add=(p=[0,0,0],f=false)=>(P.push(p),fix.push(f),P.length-1);
+ src.split('\n').forEach((raw,ln)=>{
+  const line=raw.replace(/\/\/.*/,'').trim();if(!line)return;
+  const fail=m=>{throw Error('Line '+(ln+1)+': '+m)};
+  const tk=line.match(/[A-Za-z_]\w*|-?\d+(\.\d+)?|\S/g);let k=0;
+  const eat=c=>{if(tk[k++]!==c)fail('expected "'+c+'"')};
+  const pt=v=>v&&v.i!==undefined?v:fail('expected a point');
+  function expr(){
+   const t=tk[k++];if(t===undefined)fail('line ends too early');
+   if(/^-?\d/.test(t))return +t;
+   if(tk[k]!=='(')return t in env?env[t]:fail('unknown name "'+t+'"');
+   k++;const a=[];while(tk[k]!==')'){a.push(expr());if(tk[k]!==')')eat(',')}k++;
+   const num=v=>typeof v==='number'?v:fail('expected a number');
+   switch(t){
+    case'anchor':return{i:add([num(a[0]),num(a[1]),0],true)};
+    case'free':return{i:add()};
+    case'pole':{const A=pt(a[0]),B=pt(a[1]),L=num(a[2]);if(!(L>0))fail('pole length must be positive');
+     const ids=[A.i];for(let j=1;j<N;j++)ids.push(add());ids.push(B.i);
+     const p={ids,L,A,B};poles.push(p);return p}
+    case'mid':return a[0]&&a[0].ids?{i:a[0].ids[N/2]}:fail('mid() needs a pole');
+    case'edge':edges.push([pt(a[0]).i,pt(a[1]).i]);return;
+    case'base':base=a.map(v=>pt(v).i);return;
+    case'equality_constraint':merge.push([pt(a[0]).i,pt(a[1]).i]);return;
+    case'triple_connector':{const c=add(),s=[0,1,2].map(()=>({i:add(),hub:c}));hubs.push({c,s});return s}
+    default:fail('unknown function "'+t+'"')}
+  }
+  let lhs=null;
+  if(line.includes('=')){lhs=line.split('=')[0].match(/\w+/g);k=tk.indexOf('=')+1}
+  const v=expr();if(k<tk.length)fail('unexpected "'+tk[k]+'"');
+  if(lhs)Array.isArray(v)?lhs.forEach((n,j)=>env[n]=v[j]):env[lhs[0]]=v;
+ });
+ if(!poles.length)throw Error('Add at least one pole.');
+ if(!base)base=P.map((_,i)=>i).filter(i=>fix[i]);
+ if(base.length<3)throw Error('base() needs at least three points.');
+ return{P,fix,poles,edges,hubs,merge,base};
+}
+
+function simulate(m){
+ const{P,fix,poles,edges,hubs}=m,par=P.map((_,i)=>i);
+ const find=i=>par[i]===i?i:par[i]=find(par[i]);
+ for(const[a,b]of m.merge){const x=find(a),y=find(b);if(x!==y){par[y]=x;if(fix[y]){fix[x]=true;P[x]=P[y]}}}
+ // initial guess: unknown joints average their neighbours, poles start bulging upward
+ const hubOf={};hubs.forEach(h=>h.s.forEach(s=>hubOf[s.i]=h.c));
+ const g=i=>find(hubOf[i]??i),links=[...poles.map(p=>[p.A.i,p.B.i]),...edges].map(l=>l.map(g));
+ const anchors=m.base.map(find),mean=l=>[0,1,2].map(d=>l.reduce((s,p)=>s+p[d],0)/l.length);
+ const unknown=[...new Set(links.flat())].filter(i=>!fix[i]),c0=mean(anchors.map(i=>P[i]));
+ unknown.forEach(i=>P[i]=c0);
+ for(let it=0;it<200;it++)for(const i of unknown){const n=links.flatMap(([a,b])=>a===i?[P[b]]:b===i?[P[a]]:[]);if(n.length)P[i]=mean(n)}
+ unknown.forEach(i=>P[i]=[P[i][0],P[i][1],60]);
+ for(const h of hubs)for(const s of h.s){
+  const c=P[find(h.c)],p=poles.find(p=>p.A===s||p.B===s);
+  const o=p?P[g((p.A===s?p.B:p.A).i)]:c,dx=o[0]-c[0],dy=o[1]-c[1],d=Math.hypot(dx,dy)||1;
+  P[find(s.i)]=[c[0]+R*dx/d,c[1]+R*dy/d,c[2]]}
+ for(const p of poles){
+  const a=P[find(p.A.i)],b=P[find(p.B.i)],h=.4*Math.sqrt(Math.max(0,p.L**2-dist(a,b)**2));
+  for(let j=1;j<N;j++){const q=lerp(a,b,j/N);q[2]+=h*Math.sin(Math.PI*j/N);P[find(p.ids[j])]=q}}
+ const len=[],bend=[];
+ for(const p of poles){
+  const ids=p.ids.map(find);p.n=ids;
+  for(let j=0;j<N;j++)len.push([ids[j],ids[j+1],p.L/N]);
+  for(let j=1;j<N;j++)bend.push([ids[j-1],ids[j],ids[j+1],.5]);
+  if(p.A.hub!==undefined)bend.push([find(p.A.hub),ids[0],ids[1],R/(R+p.L/N)]);
+  if(p.B.hub!==undefined)bend.push([find(p.B.hub),ids[N],ids[N-1],R/(R+p.L/N)]);
+ }
+ for(const h of hubs){const s=h.s.map(s=>find(s.i));
+  s.forEach((i,j)=>len.push([find(h.c),i,R],[i,s[(j+1)%3],R*Math.sqrt(3)]))}
+ const X=P.map(p=>[...p]),old=P.map(p=>[...p]);
+ for(let step=0;step<2500;step++){
+  X.forEach((p,i)=>{if(fix[i])return;for(let d=0;d<3;d++){const v=(p[d]-old[i][d])*.95;old[i][d]=p[d];p[d]+=v}p[2]+=.001});
+  for(let it=0;it<8;it++){
+   for(const[a,b,c,t]of bend)for(let d=0;d<3;d++){
+    const C=.12*(X[b][d]-(1-t)*X[a][d]-t*X[c][d])/(1+t*t+(1-t)**2);
+    if(!fix[b])X[b][d]-=C;if(!fix[a])X[a][d]+=C*(1-t);if(!fix[c])X[c][d]+=C*t}
+   for(const[a,b]of edges){const i=find(a),j=find(b);for(let d=0;d<3;d++){const f=(X[j][d]-X[i][d])*.0002;if(!fix[i])X[i][d]+=f;if(!fix[j])X[j][d]-=f}}
+   for(const[a,b,l]of len){const r=dist(X[a],X[b]),w=(fix[a]?0:1)+(fix[b]?0:1);if(!w||r<1e-9)continue;
+    for(let d=0;d<3;d++){const c=(X[b][d]-X[a][d])*(r-l)/r/w;if(!fix[a])X[a][d]+=c;if(!fix[b])X[b][d]-=c}}
+   X.forEach(p=>{if(p[2]<0)p[2]=0});
+  }
+ }
+ m.X=X;m.find=find;
+}
+
+// Panels are the regions between poles, edges and base sides, seen from the base centre.
+function fabric(m){
+ const{X,find}=m,V=X.map(p=>[...p]),seg=new Map();
+ const key=(a,b)=>a<b?a+','+b:b+','+a,join=(a,b)=>{if(a!==b)seg.set(key(a,b),[a,b])};
+ const line=(a,b)=>{let prev=a;for(let j=1;j<=16;j++){const i=j<16?V.push(lerp(V[a],V[b],j/16))-1:b;join(prev,i);prev=i}};
+ m.poles.forEach(p=>{for(let j=0;j<N;j++)join(p.n[j],p.n[j+1])});
+ m.hubs.forEach(h=>h.s.forEach(s=>join(find(h.c),find(s.i))));
+ m.edges.forEach(([a,b])=>line(find(a),find(b)));
+ const B=m.base.map(find);B.forEach((a,j)=>line(a,B[(j+1)%B.length]));
+ const C=[0,1].map(d=>B.reduce((s,i)=>s+V[i][d],0)/B.length).concat(0);
+ const proj=p=>{const x=p[0]-C[0],y=p[1]-C[1],r=Math.hypot(x,y),a=Math.atan2(r,p[2]);return r<1e-9?[0,0]:[a*x/r,a*y/r]};
+ const Q=V.map(proj),cr=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ // split curves that cross without a declared joint
+ for(let n=0,again=true;again&&n<100;n++){again=false;const S=[...seg.values()];
+  outer:for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++){
+   const[a,b]=S[i],[c,d]=S[j];if(a===c||a===d||b===c||b===d)continue;
+   const d1=cr(Q[c],Q[d],Q[a]),d2=cr(Q[c],Q[d],Q[b]),d3=cr(Q[a],Q[b],Q[c]),d4=cr(Q[a],Q[b],Q[d]);
+   if(d1*d2<-1e-18&&d3*d4<-1e-18){
+    const p=lerp(V[a],V[b],d1/(d1-d2)),q=lerp(V[c],V[d],d3/(d3-d4));
+    const v=V.push(dist(p,C)>dist(q,C)?p:q)-1;Q.push(lerp(Q[a],Q[b],d1/(d1-d2)));
+    seg.delete(key(a,b));seg.delete(key(c,d));[a,b,c,d].forEach(e=>join(e,v));again=true;break outer}}}
+ const adj={};for(const[a,b]of seg.values()){(adj[a]??=new Set).add(b);(adj[b]??=new Set).add(a)}
+ for(let again=true;again;){again=false;for(const k in adj)if(adj[k].size<2){adj[k].forEach(o=>adj[o].delete(+k));delete adj[k];again=true}}
+ const sorted={};for(const k in adj)sorted[k]=[...adj[k]].sort((a,b)=>Math.atan2(Q[a][1]-Q[k][1],Q[a][0]-Q[k][0])-Math.atan2(Q[b][1]-Q[k][1],Q[b][0]-Q[k][0]));
+ const seen=new Set,faces=[];
+ for(const k in sorted)for(const to of sorted[k]){
+  let u=+k,v=to;const loop=[];
+  while(!seen.has(u+'>'+v)){seen.add(u+'>'+v);loop.push(u);const l=sorted[v],w=l[(l.indexOf(u)-1+l.length)%l.length];u=v;v=w}
+  const area=loop.reduce((s,a,j)=>s+cr([0,0],Q[a],Q[loop[(j+1)%loop.length]]),0);
+  if(loop.length>2&&area>1e-6){const f=flatten(loop,V,Q,cr);if(f.area>50){f.corner=loop.map(i=>adj[i].size>2);faces.push(f)}}
+ }
+ return{V,faces};
+}
+
+function flatten(loop,V,Q,cr){
+ const poly=[...loop],tris=[];
+ while(poly.length>2){
+  let best=-1,bl=1e18;const n=poly.length;
+  for(let j=0;j<n;j++){
+   const a=poly[(j+n-1)%n],b=poly[j],c=poly[(j+1)%n];
+   if(cr(Q[a],Q[b],Q[c])<1e-10)continue;
+   const l=dist(V[a],V[c]);if(l>=bl)continue;
+   if(poly.some(p=>p!==a&&p!==b&&p!==c&&cr(Q[a],Q[b],Q[p])>-1e-10&&cr(Q[b],Q[c],Q[p])>-1e-10&&cr(Q[c],Q[a],Q[p])>-1e-10))continue;
+   best=j;bl=l}
+  if(best<0)break;
+  tris.push([poly[(best+n-1)%n],poly[best],poly[(best+1)%n]]);poly.splice(best,1);
+ }
+ const at={},todo=[...tris];let area=0;
+ if(todo.length){const[a,b]=todo[0];at[a]=[0,0];at[b]=[dist(V[a],V[b]),0]}
+ while(todo.length){
+  const k=todo.findIndex(t=>t.filter(i=>i in at).length>1);if(k<0)break;
+  let t=todo.splice(k,1)[0];
+  for(let r=0;r<3&&!(t[0]in at&&t[1]in at&&!(t[2]in at));r++)t=[t[1],t[2],t[0]];
+  const[a,b,c]=t,l=dist(V[a],V[b])||1e-9,p=dist(V[a],V[c]),q=dist(V[b],V[c]);
+  const x=(p*p-q*q+l*l)/(2*l),y=Math.sqrt(Math.max(0,p*p-x*x));area+=l*y/2;
+  if(c in at)continue;
+  const e=[at[b][0]-at[a][0],at[b][1]-at[a][1]],el=Math.hypot(...e)||1,ux=e[0]/el,uy=e[1]/el;
+  at[c]=[at[a][0]+ux*x-uy*y,at[a][1]+uy*x+ux*y];
+ }
+ return{loop,tris,area,flat:loop.map(i=>at[i]||[0,0])};
+}
+
+function drawPanels(){
+ if(!model)return;const sa=Math.max(0,+$('sa').value||0);
+ $('panels').innerHTML=model.faces.map((f,k)=>{
+  // turn each panel to its flattest orientation
+  let best,bh=1e18;
+  for(let d=0;d<360;d+=2){const c=Math.cos(d*Math.PI/180),s=Math.sin(d*Math.PI/180),p=f.flat.map(([x,y])=>[c*x-s*y,s*x+c*y]);
+   const ys=p.map(q=>q[1]),h=Math.max(...ys)-Math.min(...ys),low=ys.filter(y=>y<Math.min(...ys)+2).length;
+   if(h-low*.01<bh){bh=h-low*.01;best=p}}
+  const p=best.map(([x,y])=>[x,-y]),n=p.length;
+  const nor=j=>{const a=p[j],b=p[(j+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]};
+  const cut=p.map((q,j)=>{const a=nor((j+n-1)%n),b=nor(j),s=sa/Math.max(.3,1+a[0]*b[0]+a[1]*b[1]);return[q[0]+(a[0]+b[0])*s,q[1]+(a[1]+b[1])*s]});
+  const xs=cut.map(q=>q[0]),ys=cut.map(q=>q[1]),x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(...ys)-y0,fs=Math.max(w,h)/28;
+  const corners=p.map((_,j)=>j).filter(j=>f.corner[j]||Math.abs(nor(j)[0]*nor((j+n-1)%n)[0]+nor(j)[1]*nor((j+n-1)%n)[1])<.85);
+  const labels=corners.map((s,c)=>{const e=corners[(c+1)%corners.length];let L=0,pts=[p[s]];
+   for(let j=s;j!==e;j=(j+1)%n){const q=p[(j+1)%n];L+=Math.hypot(q[0]-p[j][0],q[1]-p[j][1]);pts.push(q)}
+   if(L<8)return'';const i=pts.length>>1,a=pts[i-1],b=pts[i];
+   return`<text x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2}">${L.toFixed(1)}</text>`}).join('');
+  const str=a=>a.map(q=>q.map(v=>v.toFixed(1))).join(' ');
+  return`<figure><b>Panel ${k+1}</b><br>${w.toFixed(0)} × ${h.toFixed(0)} cm with allowance, ${(f.area/1e4).toFixed(2)} m²<svg viewBox="${x0-fs*2} ${y0-fs*2} ${w+fs*4} ${h+fs*4}"><polygon points="${str(cut)}" fill="#e8702a33" stroke="currentColor" vector-effect="non-scaling-stroke"/><polygon points="${str(p)}" fill="none" stroke="currentColor" stroke-dasharray="4" vector-effect="non-scaling-stroke"/><g fill="currentColor" font-size="${fs}" text-anchor="middle">${labels}</g></svg></figure>`}).join('');
+}
+
+const cv=$('cv'),ctx=cv.getContext('2d');let model,yaw=-.7,pitch=.45,zoom=1;
+function draw(){
+ const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*d;cv.height=H*d;ctx.scale(d,d);
+ if(!model)return;const{V,faces,m}=model,B=m.base.map(m.find),all=m.poles.flatMap(p=>p.n.map(i=>V[i]));
+ const mid=[0,1,2].map(k=>(Math.min(...all.map(p=>p[k]),...B.map(i=>V[i][k]))+Math.max(...all.map(p=>p[k])))/2);
+ const size=Math.max(...all.map(p=>dist(p,mid)),...B.map(i=>dist(V[i],mid))),s=Math.min(W,H)*.45/size*zoom;
+ const view=p=>{const x=p[0]-mid[0],y=p[1]-mid[1],z=p[2]-mid[2],a=x*Math.cos(yaw)-y*Math.sin(yaw),b=x*Math.sin(yaw)+y*Math.cos(yaw);
+  return[W/2+a*s,H/2-(z*Math.cos(pitch)+b*Math.sin(pitch))*s,b*Math.cos(pitch)-z*Math.sin(pitch)]};
+ const items=[],ink=getComputedStyle(document.body).color;
+ const path=ids=>{ctx.beginPath();ids.forEach((i,j)=>{const q=view(V[i]);j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])})};
+ const depth=ids=>ids.reduce((t,i)=>t+view(V[i])[2],0)/ids.length;
+ path([...B,B[0]]);ctx.fillStyle='#7f98a433';ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
+ if($('fab').checked)faces.forEach((f,k)=>f.tris.forEach(t=>items.push([depth(t),()=>{path(t);ctx.closePath();ctx.fillStyle=ctx.strokeStyle=`hsl(24 80% ${48+(k%3)*9}% / .85)`;ctx.lineWidth=.5;ctx.fill();ctx.stroke()}])));
+ const stroke=(ids,w,dash)=>items.push([depth(ids)-2,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
+ m.poles.forEach(p=>{for(let j=0;j<N;j++)stroke([p.n[j],p.n[j+1]],3,[])});
+ m.edges.forEach(e=>stroke(e.map(m.find),1.5,[5,4]));
+ items.sort((a,b)=>b[0]-a[0]).forEach(i=>i[1]());
+ ctx.font='600 15px Barlow,sans-serif';ctx.textAlign='center';ctx.fillStyle=ink;
+ if($('fab').checked)faces.forEach((f,k)=>{let big=f.tris[0],n=big&&f.loop.length;if(!n)return;
+  const c=[0,1,2].map(d=>f.loop.reduce((t,i)=>t+V[i][d],0)/n),q=view(c);ctx.fillText(k+1,q[0],q[1])});
+}
+function build(){
+ $('msg').textContent='Simulating…';
+ setTimeout(()=>{try{
+  const m=parse($('src').value);simulate(m);model={m,...fabric(m)};
+  const bad=m.poles.flatMap((p,k)=>{let L=0;for(let j=0;j<N;j++)L+=dist(m.X[p.n[j]],m.X[p.n[j+1]]);return Math.abs(L/p.L-1)<.03?[]:[`Pole ${k+1} could not keep its length (${L.toFixed(0)} instead of ${p.L} cm). Check the distances between its ends.`]});
+  const h=Math.max(...m.X.map(p=>p[2]));
+  $('msg').textContent=[`Height ${h.toFixed(0)} cm, ${model.faces.length} panels.`,...bad].join('\n');
+  draw();drawPanels();
+ }catch(e){$('msg').textContent=e.message}},30);
+}
+let last;
+cv.onpointerdown=e=>{last=e;cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv.onpointercancel=()=>last=null;
+cv.onpointermove=e=>{if(!last)return;yaw+=(e.clientX-last.clientX)*.01;pitch=Math.max(-.1,Math.min(1.57,pitch+(e.clientY-last.clientY)*.01));last=e;draw()};
+cv.onwheel=e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*.001);draw()};
+$('go').onclick=build;$('fab').onchange=draw;$('sa').oninput=drawPanels;onresize=draw;
+$('ex').onchange=e=>{$('src').value=EX[e.target.value];build()};
+$('src').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))build()};
+$('src').value=EX[0];build();
+</script></body></html>
