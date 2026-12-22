@@ -8,7 +8,10 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#10242d;--card:#173440;--ink:#e3eef1;--line:#3b5b68}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#10242d;--card:#173440;--ink:#e3eef1;--line:#3b5b68}
 body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px Barlow,sans-serif}
-h1{margin:0 0 12px;font-size:26px}h2{font-size:19px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:12px}h1{margin:0;font-size:26px}
+#ex{position:relative}summary{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 12px}
+#ex div{position:absolute;left:0;top:calc(100% + 4px);z-index:1;width:max-content;background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 16px #0004;padding:4px}
+#ex button{display:block;width:100%;text-align:left;border:0;cursor:pointer}#ex button:hover,#ex button:focus-visible{background:var(--line)}h2{font-size:19px}
 .top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
 textarea,canvas{width:100%;box-sizing:border-box;height:420px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:4px}
 textarea{font:13px/1.5 monospace;padding:10px;white-space:pre}canvas{touch-action:none;cursor:grab}
@@ -20,9 +23,10 @@ button,select,input{font:inherit;color:var(--ink);background:var(--card);border:
 figure{margin:0;padding:10px;background:#fff;color:#17323f;border:1px solid var(--line);width:min(100%,420px);box-sizing:border-box}
 figure a{color:inherit;text-decoration:none;display:block}figure svg{display:block;width:100%;height:auto;max-height:60vh;margin-bottom:6px}
 </style></head><body>
-<h1>Tent pattern workshop</h1>
+<header><h1>Tent pattern workshop</h1>
+<details id="ex"><summary>Examples</summary><div><button type="button" value="0">Simple dome</button><button type="button" value="1">Lightweight tent</button><button type="button" value="2">Square dome</button><button type="button" value="3">Two arches with cross pole</button><button type="button" value="4">Hexagonal base</button></div></details></header>
 <div class="top"><div><textarea id="src" spellcheck="false" aria-label="Tent description"></textarea>
-<div class="bar"><button id="go">Build tent</button><select id="ex" aria-label="Example"><option value="0">Simple dome</option><option value="1">Lightweight tent</option></select><span>Ctrl+Enter also builds. Units are cm.</span></div><div id="msg" role="status"></div></div>
+<div class="bar"><button id="go">Build tent</button><span>Ctrl+Enter also builds. Units are cm.</span></div><div id="msg" role="status"></div></div>
 <div><canvas id="cv" aria-label="3D view, drag to rotate"></canvas><div class="bar"><label><input type="checkbox" id="fab" checked> Show fabric</label><span>Drag to rotate, scroll to zoom.</span></div></div></div>
 <h2>Panels to cut</h2>
 <div class="bar"><label>Seam allowance (cm) <input type="number" id="sa" value="1.5" min="0" step="0.5"></label><span id="count"></span></div>
@@ -57,7 +61,46 @@ g = free()
 edge(C, g)
 edge(D, g)
 t = pole(f, g, 90)
-equality_constraint(mid(s), mid(t))`];
+equality_constraint(mid(s), mid(t))`,
+`// Square dome tent 2mx2m
+A = anchor(0, 0)
+B = anchor(0, 200)
+C = anchor(200, 200)
+D = anchor(200, 0)
+base(A, B, C, D)
+(e, f, g, h) = 4hub()
+pole(A, e, 220)
+pole(B, f, 220)
+pole(C, g, 220)
+pole(D, h, 220)`,
+`// Two arches plus cross pole
+A = anchor(0, 0)
+B = anchor(0, 200)
+C = anchor(100, 200)
+D = anchor(100, 0)
+base(A, B, C, D)
+u = pole(A, C, 350) // poles are 3.5m long
+v = pole(B, D, 350)
+equality_constraint(mid(u), mid(v))
+f = free()
+edge(A, f)
+edge(B, f)
+g = free()
+edge(C, g)
+edge(D, g)
+t = pole(f, g, 90)
+equality_constraint(mid(u), mid(t))`,
+`// Hexagonal base
+A = anchor(0, 0)
+B = anchor(-20, 100)
+C = anchor(0, 200)
+D = anchor(100, 200)
+E = anchor(120, 100)
+F = anchor(100, 0)
+base(A, B, C, D, E, F)
+u = pole(A, D, 350) // poles are 3.5m long
+v = pole(C, F, 350)
+equality_constraint(mid(u), mid(v))`];
 const $=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
@@ -462,7 +505,9 @@ cv.onpointerdown=e=>{last=e;cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv
 cv.onpointermove=e=>{if(!last)return;yaw+=(e.clientX-last.clientX)*.01;pitch=Math.max(-.1,Math.min(1.57,pitch+(e.clientY-last.clientY)*.01));last=e;draw()};
 cv.onwheel=e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*.001);draw()};
 $('go').onclick=build;$('fab').onchange=draw;$('sa').oninput=drawPanels;$('src').oninput=save;onhashchange=load;onresize=draw;
-$('ex').onchange=e=>{$('src').value=EX[e.target.value];build()};
+$('ex').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('ex').open=false;$('src').value=EX[b.value];build()};
+addEventListener('pointerdown',e=>{if(!$('ex').contains(e.target))$('ex').open=false});
+addEventListener('keydown',e=>{if(e.key==='Escape')$('ex').open=false});
 $('src').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))build()};
 load();
 </script></body></html>
