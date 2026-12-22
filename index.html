@@ -214,8 +214,7 @@ function simulate(model){
   // a pole leaves a connector in line with its arm
   if(nodes[0] in armEnd) bends.push([armEnd[nodes[0]],nodes[0],nodes[1],BEND_STIFFNESS]);
   if(nodes[count] in armEnd) bends.push([armEnd[nodes[count]],nodes[count],nodes[count-1],BEND_STIFFNESS]);
-  // fewer points (about every 8 cm, always including the middle) for drawing and fabric
-  pole.n=nodes.filter((_,j)=>j===0||j===count||j===count/2||(j%8===0&&Math.abs(j-count/2)>3&&count-j>3));
+  pole.n=nodes; // every point (about 1 cm apart) is used for drawing and fabric
  }
 
  // 4. The matrix of the quadratic part never changes, so factorise it once
@@ -281,7 +280,7 @@ function simulate(model){
 function fabric(m){
  const{X,find}=m,V=X.map(p=>[...p]),seg=new Map();
  const key=(a,b)=>a<b?a+','+b:b+','+a,join=(a,b)=>{if(a!==b)seg.set(key(a,b),[a,b])};
- const line=(a,b)=>{let prev=a;for(let j=1;j<=16;j++){const i=j<16?V.push(lerp(V[a],V[b],j/16))-1:b;join(prev,i);prev=i}};
+ const line=(a,b)=>{let prev=a;const n=Math.max(1,Math.ceil(dist(V[a],V[b])/2));for(let j=1;j<=n;j++){const i=j<n?V.push(lerp(V[a],V[b],j/n))-1:b;join(prev,i);prev=i}};
  m.poles.forEach(p=>{for(let j=0;j+1<p.n.length;j++)join(p.n[j],p.n[j+1])});
  m.hubs.forEach(h=>h.s.forEach(s=>join(find(h.c),find(s.i))));
  m.edges.forEach(([a,b])=>line(find(a),find(b)));
@@ -306,25 +305,32 @@ function fabric(m){
   let u=+k,v=to;const loop=[];
   while(!seen.has(u+'>'+v)){seen.add(u+'>'+v);loop.push(u);const l=sorted[v],w=l[(l.indexOf(u)-1+l.length)%l.length];u=v;v=w}
   const area=loop.reduce((s,a,j)=>s+cr([0,0],Q[a],Q[loop[(j+1)%loop.length]]),0);
-  if(loop.length>2&&area>1e-6){const f=flatten(loop,V,Q,cr);if(f.area>50){f.ground=loop.map((a,j)=>{const b=loop[(j+1)%loop.length];return V[a][2]<.5&&V[b][2]<.5?[V[b][0]-V[a][0],V[b][1]-V[a][1]]:null});faces.push(f)}}
+  if(loop.length>2&&area>1e-6){const f=flatten(loop,V,C);if(f.area>50){f.ground=loop.map((a,j)=>{const b=loop[(j+1)%loop.length];return V[a][2]<.5&&V[b][2]<.5?[V[b][0]-V[a][0],V[b][1]-V[a][1]]:null});faces.push(f)}}
  }
  return{V,faces};
 }
 
-// Cut a panel outline into triangles, then lay them flat one by one, keeping their 3D side lengths.
-function flatten(loop,V,Q,cr){
- const poly=[...loop],tris=[];
- while(poly.length>2){
-  let best=-1,bl=1e18;const n=poly.length;
-  for(let j=0;j<n;j++){
-   const a=poly[(j+n-1)%n],b=poly[j],c=poly[(j+1)%n];
-   if(cr(Q[a],Q[b],Q[c])<1e-10)continue;
-   const l=dist(V[a],V[c]);if(l>=bl)continue;
-   if(poly.some(p=>p!==a&&p!==b&&p!==c&&cr(Q[a],Q[b],Q[p])>-1e-10&&cr(Q[b],Q[c],Q[p])>-1e-10&&cr(Q[c],Q[a],Q[p])>-1e-10))continue;
-   best=j;bl=l}
-  if(best<0)break;
-  tris.push([poly[(best+n-1)%n],poly[best],poly[(best+1)%n]]);poly.splice(best,1);
+// Cover a panel outline with the outer side of its convex hull, then lay the triangles flat
+// one by one, keeping their 3D side lengths. Among all ways to triangulate the outline,
+// the hull is the one enclosing the most volume as seen from the base centre C.
+function flatten(loop,V,C){
+ const n=loop.length,p=loop.map(i=>V[i].map((v,d)=>v-C[d]));
+ const score=(a,b,c)=>{
+  const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  const volume=nx*a[0]+ny*a[1]+nz*a[2];
+  // never use flat slivers or inward-facing triangles; among equals, prefer short sides
+  const bad=(nx*nx+ny*ny+nz*nz<1e-4?1e9:0)+(volume<-1?1e8:0);
+  return volume-bad-1e-5*(ux*ux+uy*uy+uz*uz+vx*vx+vy*vy+vz*vz);
+ };
+ const best=new Float64Array(n*n),pick=new Int32Array(n*n);
+ for(let gap=2;gap<n;gap++)for(let i=0;i+gap<n;i++){
+  const j=i+gap;let top=-Infinity,at=i+1;
+  for(let k=i+1;k<j;k++){const v=best[i*n+k]+best[k*n+j]+score(p[i],p[k],p[j]);if(v>top){top=v;at=k}}
+  best[i*n+j]=top;pick[i*n+j]=at;
  }
+ const tris=[],open=[[0,n-1]];
+ while(open.length){const[i,j]=open.pop();if(j-i<2)continue;const k=pick[i*n+j];tris.push([loop[i],loop[k],loop[j]]);open.push([i,k],[k,j])}
  const at={},todo=[...tris];let area=0;
  if(todo.length){const[a,b]=todo[0];at[a]=[0,0];at[b]=[dist(V[a],V[b]),0]}
  while(todo.length){
