@@ -2,12 +2,11 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tent pattern workshop</title>
 <meta name="claude:search" content="A tent design tool. Describe bendable poles in text, see the simulated frame in 3D, and get flat fabric panels to cut and sew.">
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<!-- Favicon: a simple dome tent with its door -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 27C2 13 8 5 16 5s14 8 14 22Z' fill='%23e8702a' stroke='%2317323f' stroke-width='2' stroke-linejoin='round'/><path d='M10 27c0-8 2-13 6-13s6 5 6 13Z' fill='%2317323f'/></svg>">
 <style>
 :root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#17323f;--line:#b9c8ce;--fab:#e8702a;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#10242d;--card:#173440;--ink:#e3eef1;--line:#3b5b68}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#10242d;--card:#173440;--ink:#e3eef1;--line:#3b5b68}
-body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px Barlow,sans-serif}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px sans-serif}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:12px}h1{margin:0;font-size:26px}
 #ex{position:relative}summary{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 12px}
 #ex div{position:absolute;left:0;top:calc(100% + 4px);z-index:1;width:max-content;background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 16px #0004;padding:4px}
@@ -24,7 +23,7 @@ figure{margin:0;padding:10px;background:#fff;color:#17323f;border:1px solid var(
 figure a{color:inherit;text-decoration:none;display:block}figure svg{display:block;width:100%;height:auto;max-height:60vh;margin-bottom:6px}
 </style></head><body>
 <header><h1>Tent pattern workshop</h1>
-<details id="ex"><summary>Examples</summary><div><button type="button" value="0">Simple dome</button><button type="button" value="1">Lightweight tent</button><button type="button" value="2">Square dome</button><button type="button" value="3">Two arches with cross pole</button><button type="button" value="4">Hexagonal base</button></div></details></header>
+<details id="ex"><summary>Examples</summary><div id="ex-menu"></div></details></header>
 <div class="top"><div><textarea id="src" spellcheck="false" aria-label="Tent description"></textarea>
 <div class="bar"><button id="go">Build tent</button><span>Ctrl+Enter also builds. Units are cm.</span></div><div id="msg" role="status"></div></div>
 <div><canvas id="cv" aria-label="3D view, drag to rotate"></canvas><div class="bar"><label><input type="checkbox" id="fab" checked> Show fabric</label><span>Drag to rotate, scroll to zoom.</span></div></div></div>
@@ -33,7 +32,9 @@ figure a{color:inherit;text-decoration:none;display:block}figure svg{display:blo
 <p>Click a panel to open it as a true-size SVG. Solid line: cut. Dashed line: sew. Grid: 1 cm, heavier every 10 cm.</p>
 <div id="panels"></div>
 <script>
-const EX=[`// simple dome with two crossing poles, rectangular base 1mx2m
+// Example designs, keyed by the name shown in the Examples menu
+const EXAMPLES={
+'Simple dome':`// simple dome with two crossing poles, rectangular base 1mx2m
 A = anchor(0, 0)
 B = anchor(0, 200)
 C = anchor(100, 200)
@@ -41,7 +42,8 @@ D = anchor(100, 0)
 base(A, B, C, D)
 u = pole(A, C, 350) // poles are 3.5m long
 v = pole(B, D, 350)
-equality_constraint(mid(u), mid(v))`,`// optimized lightweight tent
+equality_constraint(mid(u), mid(v))`,
+'Lightweight tent':`// optimized lightweight tent
 A = anchor(0, 0)
 B = anchor(0, 200)
 C = anchor(100, 200)
@@ -62,7 +64,7 @@ edge(C, g)
 edge(D, g)
 t = pole(f, g, 90)
 equality_constraint(mid(s), mid(t))`,
-`// Square dome tent 2mx2m
+'Square dome':`// Square dome tent 2mx2m
 A = anchor(0, 0)
 B = anchor(0, 200)
 C = anchor(200, 200)
@@ -73,7 +75,7 @@ pole(A, e, 220)
 pole(B, f, 220)
 pole(C, g, 220)
 pole(D, h, 220)`,
-`// Two arches plus cross pole
+'Two arches with cross pole':`// Two arches plus cross pole
 A = anchor(0, 0)
 B = anchor(0, 200)
 C = anchor(100, 200)
@@ -90,7 +92,7 @@ edge(C, g)
 edge(D, g)
 t = pole(f, g, 90)
 equality_constraint(mid(u), mid(t))`,
-`// Hexagonal base
+'Hexagonal base':`// Hexagonal base
 A = anchor(0, 0)
 B = anchor(-20, 100)
 C = anchor(0, 200)
@@ -100,7 +102,8 @@ F = anchor(100, 0)
 base(A, B, C, D, E, F)
 u = pole(A, D, 350) // poles are 3.5m long
 v = pole(C, F, 350)
-equality_constraint(mid(u), mid(v))`];
+equality_constraint(mid(u), mid(v))`
+};
 const $=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
@@ -458,7 +461,7 @@ async function save(){
 }
 async function load(){
  const hex=location.hash.slice(2);
- if(location.hash[1]!=='t'){$('src').value=EX[0];return build()}
+ if(location.hash[1]!=='t'){$('src').value=Object.values(EXAMPLES)[0];return build()}
  try{if(!/^([0-9a-f]{2})+$/.test(hex))throw 0;
   const bytes=Uint8Array.from(hex.match(/../g),h=>parseInt(h,16));
   $('src').value=new TextDecoder().decode(await pipe(bytes,new DecompressionStream('deflate-raw')));
@@ -485,7 +488,7 @@ function draw(){
  m.hubs.forEach(h=>h.s.forEach(x=>stroke([m.find(h.c),m.find(x.i)],3,[])));
  m.edges.forEach(e=>stroke(e.map(m.find),1.5,[5,4]));
  items.sort((a,b)=>b[0]-a[0]).forEach(i=>i[1]());
- ctx.font='600 15px Barlow,sans-serif';ctx.textAlign='center';ctx.fillStyle=ink;
+ ctx.font='600 15px sans-serif';ctx.textAlign='center';ctx.fillStyle=ink;
  if($('fab').checked)faces.forEach((f,k)=>{let big=f.tris[0],n=big&&f.loop.length;if(!n)return;
   const c=[0,1,2].map(d=>f.loop.reduce((t,i)=>t+V[i][d],0)/n),q=view(c);ctx.fillText(k+1,q[0],q[1])});
 }
@@ -505,7 +508,14 @@ cv.onpointerdown=e=>{last=e;cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv
 cv.onpointermove=e=>{if(!last)return;yaw+=(e.clientX-last.clientX)*.01;pitch=Math.max(-.1,Math.min(1.57,pitch+(e.clientY-last.clientY)*.01));last=e;draw()};
 cv.onwheel=e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*.001);draw()};
 $('go').onclick=build;$('fab').onchange=draw;$('sa').oninput=drawPanels;$('src').oninput=save;onhashchange=load;onresize=draw;
-$('ex').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('ex').open=false;$('src').value=EX[b.value];build()};
+// One menu button per example
+for(const [exampleName,description] of Object.entries(EXAMPLES)){
+ const button=document.createElement('button');
+ button.type='button';
+ button.textContent=exampleName;
+ button.onclick=()=>{$('ex').open=false;$('src').value=description;build()};
+ $('ex-menu').append(button);
+}
 addEventListener('pointerdown',e=>{if(!$('ex').contains(e.target))$('ex').open=false});
 addEventListener('keydown',e=>{if(e.key==='Escape')$('ex').open=false});
 $('src').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))build()};
