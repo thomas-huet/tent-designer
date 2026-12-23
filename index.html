@@ -1,11 +1,10 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tent pattern workshop</title>
-<meta name="claude:search" content="A tent design tool. Describe bendable poles in text, see the simulated frame in 3D, and get flat fabric panels to cut and sew.">
 <!-- Favicon: a simple dome tent with its door -->
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 27C2 13 8 5 16 5s14 8 14 22Z' fill='%23e8702a' stroke='%2317323f' stroke-width='2' stroke-linejoin='round'/><path d='M10 27c0-8 2-13 6-13s6 5 6 13Z' fill='%2317323f'/></svg>">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 27C2 13 8 5 16 5s14 8 14 22Z' fill='%23579787' stroke='%23000' stroke-width='2' stroke-linejoin='round'/><path d='M10 27c0-8 2-13 6-13s6 5 6 13Z' fill='%23000'/></svg>">
 <style>
-:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#17323f;--line:#b9c8ce;--fab:#e8702a;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#000;--line:#b9c8ce;--fab:#579787;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px sans-serif}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:12px}h1{margin:0;font-size:26px}
 #ex{position:relative}summary{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 12px}
@@ -15,11 +14,11 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom
 textarea,canvas{width:100%;box-sizing:border-box;height:420px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:4px}
 textarea{font:13px/1.5 monospace;padding:10px;white-space:pre}canvas{touch-action:none;cursor:grab}
 button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
-#go{background:var(--fab);border-color:var(--fab);color:#17323f;font-weight:600}
+#go{background:var(--fab);border-color:var(--fab);color:#fff;font-weight:600}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}input[type=number]{width:70px}
-#msg{color:var(--fab);white-space:pre-wrap;font-weight:600}
+#msg{color:var(--ink);white-space:pre-wrap;font-weight:600}
 #panels{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
-figure{margin:0;padding:10px;background:#fff;color:#17323f;border:1px solid var(--line);width:min(100%,420px);box-sizing:border-box}
+figure{margin:0;padding:10px;background:#fff;color:var(--ink);border:1px solid var(--line);width:min(100%,420px);box-sizing:border-box}
 figure a{color:inherit;text-decoration:none;display:block}figure svg{display:block;width:100%;height:auto;max-height:60vh;margin-bottom:6px}
 </style></head><body>
 <header><h1>Tent pattern workshop</h1>
@@ -482,7 +481,9 @@ function draw(){
  const path=ids=>{ctx.beginPath();ids.forEach((i,j)=>{const q=view(V[i]);j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])})};
  const depth=ids=>ids.reduce((t,i)=>t+view(V[i])[2],0)/ids.length;
  path([...B,B[0]]);ctx.fillStyle='#7f98a433';ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
- if($('fab').checked)faces.forEach((f,k)=>f.tris.forEach(t=>items.push([depth(t),()=>{path(t);ctx.closePath();ctx.fillStyle=ctx.strokeStyle=`hsl(24 80% ${48+(k%3)*9}% / .85)`;ctx.lineWidth=.5;ctx.fill();ctx.stroke()}])));
+ // All panels share the fabric color from the CSS, at 50% opacity ("80")
+ const fabricColor=getComputedStyle(document.documentElement).getPropertyValue('--fab').trim()+'80';
+ if($('fab').checked)faces.forEach(f=>f.tris.forEach(t=>items.push([depth(t),()=>{path(t);ctx.closePath();ctx.fillStyle=ctx.strokeStyle=fabricColor;ctx.lineWidth=.5;ctx.fill();ctx.stroke()}])));
  const stroke=(ids,w,dash)=>items.push([depth(ids)-2,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
  m.poles.forEach(p=>{for(let j=0;j+1<p.n.length;j++)stroke([p.n[j],p.n[j+1]],3,[])});
  m.hubs.forEach(h=>h.s.forEach(x=>stroke([m.find(h.c),m.find(x.i)],3,[])));
