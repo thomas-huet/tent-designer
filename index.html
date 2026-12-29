@@ -2,9 +2,9 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tent pattern workshop</title>
 <!-- Favicon: a simple dome tent with its door -->
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 27C2 13 8 5 16 5s14 8 14 22Z' fill='%23579787' stroke='%23000' stroke-width='2' stroke-linejoin='round'/><path d='M10 27c0-8 2-13 6-13s6 5 6 13Z' fill='%23000'/></svg>">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 27C2 13 8 5 16 5s14 8 14 22Z' fill='%234a8274' stroke='%23000' stroke-width='2' stroke-linejoin='round'/><path d='M10 27c0-8 2-13 6-13s6 5 6 13Z' fill='%23000'/></svg>">
 <style>
-:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#000;--line:#b9c8ce;--fab:#579787;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#000;--line:#b9c8ce;--fab:#4a8274;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px sans-serif}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:12px}h1{margin:0;font-size:26px}
 #ex{position:relative}summary{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 12px}
@@ -33,75 +33,89 @@ figure a{color:inherit;text-decoration:none;display:block}figure svg{display:blo
 <script>
 // Example designs, keyed by the name shown in the Examples menu
 const EXAMPLES={
-'Simple dome':`// simple dome with two crossing poles, rectangular base 1mx2m
-A = anchor(0, 0)
+'Makalu Assault 2P':`A = anchor(0, 0)
 B = anchor(0, 200)
-C = anchor(100, 200)
-D = anchor(100, 0)
+C = anchor(135, 200)
+D = anchor(135, 0)
 base(A, B, C, D)
-u = pole(A, C, 350) // poles are 3.5m long
-v = pole(B, D, 350)
+u = pole(A, C, 356)
+v = pole(B, D, 356)
 equality_constraint(mid(u), mid(v))`,
-'Lightweight tent':`// optimized lightweight tent
-A = anchor(0, 0)
-B = anchor(0, 200)
-C = anchor(100, 200)
-D = anchor(100, 0)
-base(A, B, C, D)
-(u, v, w) = 3hub()
-(x, y, z) = 3hub()
-pole(A, u, 70)
-pole(D, v, 70)
-pole(B, x, 70)
-pole(C, y, 70)
-s = pole(w, z, 300)
-f = free()
-edge(A, f)
-edge(B, f)
-g = free()
-edge(C, g)
-edge(D, g)
-t = pole(f, g, 90)
-equality_constraint(mid(s), mid(t))`,
-'Square dome':`// Square dome tent 2mx2m
-A = anchor(0, 0)
-B = anchor(0, 200)
-C = anchor(200, 200)
-D = anchor(200, 0)
-base(A, B, C, D)
-(e, f, g, h) = 4hub()
-pole(A, e, 220)
-pole(B, f, 220)
-pole(C, g, 220)
-pole(D, h, 220)`,
-'Two arches with cross pole':`// Two arches plus cross pole
-A = anchor(0, 0)
-B = anchor(0, 200)
-C = anchor(100, 200)
-D = anchor(100, 0)
-base(A, B, C, D)
-u = pole(A, C, 350) // poles are 3.5m long
-v = pole(B, D, 350)
+'MH100 2P':`A = anchor(0, 0)
+B = anchor(0, 210)
+C = anchor(40, 230)
+D = anchor(130, 210)
+E = anchor(130, 0)
+base(A, B, C, D, E)
+u = pole(A, D, 348)
+v = pole(B, E, 348)
+equality_constraint(mid(u), mid(v))`,
+'MT500 2P':`A = anchor(0, 0)
+B = anchor(-40, 80)
+C = anchor(0, 210)
+D = anchor(120, 210)
+E = anchor(160, 80)
+F = anchor(120, 0)
+base(A, B, C, D, E, F)
+u = pole(A, D, 344)
+v = pole(C, F, 344)
 equality_constraint(mid(u), mid(v))
 f = free()
 edge(A, f)
 edge(B, f)
+edge(C, f)
+g = free()
+edge(D, g)
+edge(E, g)
+edge(F, g)
+t = pole(f, g, 120)
+equality_constraint(mid(u), mid(t))`,
+'MT900 2P':`A = anchor(0, 0)
+B = anchor(-40, 120)
+C = anchor(-10, 205)
+D = anchor(115, 205)
+E = anchor(160, 120)
+F = anchor(105, 0)
+base(A, B, C, D, E, F)
+(u, v, w) = 3hub()
+(x, y, z) = 3hub()
+pole(A, u, 70)
+pole(F, v, 70)
+pole(C, x, 90)
+pole(D, y, 90)
+(m, n) = 2hub()
+pole(w, m, 112)
+pole(n, z, 88)
+g = free()
+edge(A, g)
+edge(B, g)
+edge(C, g)
+h = free()
+edge(D, h)
+edge(E, h)
+edge(F, h)
+t = pole(g, h, 115)
+equality_constraint(m, mid(t))`,
+'X-Dome 2': `A = anchor(0, 0)
+B = anchor(0, 220)
+C = anchor(200, 220)
+D = anchor(200, 0)
+base(A, B, C, D)
+(u, v, w) = 3hub()
+(x, y, z) = 3hub()
+pole(A, u, 150)
+pole(D, v, 150)
+pole(B, x, 150)
+pole(C, y, 150)
+s = pole(w, z, 120)
+f = free()
+edge(A, f)
+edge(B, f)
 g = free()
 edge(C, g)
 edge(D, g)
-t = pole(f, g, 90)
-equality_constraint(mid(u), mid(t))`,
-'Hexagonal base':`// Hexagonal base
-A = anchor(0, 0)
-B = anchor(-20, 100)
-C = anchor(0, 200)
-D = anchor(100, 200)
-E = anchor(120, 100)
-F = anchor(100, 0)
-base(A, B, C, D, E, F)
-u = pole(A, D, 350) // poles are 3.5m long
-v = pole(C, F, 350)
-equality_constraint(mid(u), mid(v))`
+t = pole(f, g, 150)
+equality_constraint(mid(s), mid(t))`
 };
 const $=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
