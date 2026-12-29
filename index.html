@@ -115,7 +115,49 @@ g = free()
 edge(C, g)
 edge(D, g)
 t = pole(f, g, 150)
-equality_constraint(mid(s), mid(t))`
+equality_constraint(mid(s), mid(t))`,
+'Tarptent Double Rainbow':`A = anchor(0, 0)
+B = anchor(0, 224)
+C = anchor(127, 224)
+D = anchor(127, 0)
+E = anchor(63.5, 224)
+F = anchor(63.5, 0)
+base(A, B, E, C, D, F)
+(u, v, w, x) = 4hub()
+pole(E, u, 165)
+pole(F, w, 165)
+g = free()
+h = free()
+pole(v, g, 30)
+pole(x, h, 30)
+edge(A, g)
+edge(B, g)
+edge(C, h)
+edge(D, h)`,
+'Nemo Hornet 2P':`A = anchor(11, 0)
+B = anchor(0, 215)
+C = anchor(130, 215)
+D = anchor(119, 0)
+F = anchor(65, 0)
+base(A, B, C, D, F)
+(u, v, w) = 3hub()
+pole(B, u, 124)
+pole(C, v, 124)
+pole(F, w, 207)`,
+'Durston X-Mid 2':`// Fly only: 210 x 254 cm, two 122 cm trekking poles
+A = anchor(0, 0)
+B = anchor(210, 0)
+C = anchor(210, 254)
+D = anchor(0, 254)
+base(A, B, C, D)
+// trekking_pole(x, y, height): offset along a diagonal
+u = trekking_pole(70, 57, 122)
+v = trekking_pole(140, 197, 122)
+edge(u, v)
+edge(A, u)
+edge(B, u)
+edge(C, v)
+edge(D, v)`
 };
 const $=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
@@ -124,7 +166,7 @@ const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 // ---------- Reading the description ----------
 // Returns points (P), which are fixed, poles, edges, connectors, merges and base.
 function parse(src){
- const P=[],fix=[],poles=[],edges=[],hubs=[],merge=[],env={};let base=null;
+ const P=[],fix=[],poles=[],edges=[],hubs=[],merge=[],trekking=[],env={};let base=null;
  const add=(p=[0,0,0],f=false)=>(P.push(p),fix.push(f),P.length-1);
  src.split('\n').forEach((raw,ln)=>{
   const line=raw.replace(/\/\/.*/,'').trim();if(!line)return;
@@ -140,6 +182,9 @@ function parse(src){
    const num=v=>typeof v==='number'?v:fail('expected a number');
    switch(t){
     case'anchor':return{i:add([num(a[0]),num(a[1]),0],true)};
+    case'trekking_pole':{ // a straight upright pole standing at (x, y); gives its tip
+     const x=num(a[0]),y=num(a[1]),height=num(a[2]);if(!(height>0))fail('pole height must be positive');
+     const ground=add([x,y,0],true),tip=add([x,y,height],true);trekking.push({ground,tip,height});return{i:tip}}
     case'free':return{i:add()};
     case'pole':{const A=pt(a[0]),B=pt(a[1]),L=num(a[2]);if(!(L>0))fail('pole length must be positive');
      const count=Math.max(2,2*Math.round(L/2)),ids=[A.i];for(let j=1;j<count;j++)ids.push(add());ids.push(B.i);
@@ -156,10 +201,10 @@ function parse(src){
   const v=expr();if(k<tk.length)fail('unexpected "'+tk[k]+'"');
   if(lhs)Array.isArray(v)?lhs.forEach((n,j)=>env[n]=v[j]):env[lhs[0]]=v;
  });
- if(!poles.length)throw Error('Add at least one pole.');
- if(!base)base=P.map((_,i)=>i).filter(i=>fix[i]);
+ if(!poles.length&&!trekking.length)throw Error('Add at least one pole.');
+ if(!base)base=P.map((_,i)=>i).filter(i=>fix[i]&&P[i][2]===0&&!trekking.some(t=>t.ground===i));
  if(base.length<3)throw Error('base() needs at least three points.');
- return{P,fix,poles,edges,hubs,merge,base};
+ return{P,fix,poles,edges,hubs,merge,base,trekking};
 }
 
 // ---------- Physics ----------
@@ -508,7 +553,7 @@ async function load(){
 const cv=$('cv'),ctx=cv.getContext('2d');let model,yaw=-.7,pitch=.45,zoom=1;
 function draw(){
  const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*d;cv.height=H*d;ctx.scale(d,d);
- if(!model)return;const{V,faces,m}=model,B=m.base.map(m.find),all=m.poles.flatMap(p=>p.n.map(i=>V[i]));
+ if(!model)return;const{V,faces,m}=model,B=m.base.map(m.find),all=[...m.poles.flatMap(p=>p.n),...m.trekking.map(t=>t.tip)].map(i=>V[i]);
  const mid=[0,1,2].map(k=>(Math.min(...all.map(p=>p[k]),...B.map(i=>V[i][k]))+Math.max(...all.map(p=>p[k])))/2);
  const size=Math.max(...all.map(p=>dist(p,mid)),...B.map(i=>dist(V[i],mid))),s=Math.min(W,H)*.45/size*zoom;
  const view=p=>{const x=p[0]-mid[0],y=p[1]-mid[1],z=p[2]-mid[2],a=x*Math.cos(yaw)-y*Math.sin(yaw),b=x*Math.sin(yaw)+y*Math.cos(yaw);
@@ -540,6 +585,7 @@ function draw(){
  const stroke=(ids,w,dash)=>items.push([Math.min(depth(ids),nearestPanel.get(segmentKey(...ids))??Infinity)-.1,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
  m.poles.forEach(p=>{for(let j=0;j+1<p.n.length;j++)stroke([p.n[j],p.n[j+1]],3,[])});
  m.hubs.forEach(h=>h.s.forEach(x=>stroke([m.find(h.c),m.find(x.i)],3,[])));
+ m.trekking.forEach(t=>stroke([m.find(t.ground),m.find(t.tip)],3,[]));
  m.edges.forEach(e=>stroke(e.map(m.find),1.5,[5,4]));
  items.sort((a,b)=>b[0]-a[0]).forEach(i=>i[1]());
  ctx.font='600 15px sans-serif';ctx.textAlign='center';ctx.fillStyle=ink;
@@ -554,7 +600,8 @@ function build(){
   const bad=m.poles.flatMap((p,k)=>{let L=0;for(let j=0;j+1<p.full.length;j++)L+=dist(m.X[p.full[j]],m.X[p.full[j+1]]);return Math.abs(L/p.L-1)<.03?[]:[`Pole ${k+1} could not keep its length (${L.toFixed(0)} instead of ${p.L} cm). Check the distances between its ends.`]});
   const h=Math.max(...m.X.map(p=>p[2]));
   const volume=interiorVolume(model.V,model.faces,m.base,m.find); // cm³
-  const poleLength=m.poles.reduce((sum,pole)=>sum+pole.L,0);     // cm
+  const poleLength=m.poles.reduce((sum,pole)=>sum+pole.L,0)
+   +m.trekking.reduce((sum,pole)=>sum+pole.height,0); // cm
   const fabricArea=model.faces.reduce((sum,face)=>sum+face.area,0); // cm², sewing lines only
   const summary=[`Height ${h.toFixed(0)} cm, ${model.faces.length} panels.`,
    `Floor area ${(floorArea(model.V,m.base,m.find)/1e4).toFixed(2)} m².`,
