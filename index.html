@@ -405,6 +405,28 @@ function flatten(loop,V,C){
  return{loop,tris,area,flat:loop.map(i=>at[i]||[0,0])};
 }
 
+// ---------- Totals ----------
+// Volume between the panels and the ground, in cm³. Each panel triangle forms a
+// tetrahedron with a point on the ground, and their signed volumes add up to the interior.
+function interiorVolume(V,faces,base,find){
+ const centre=[0,1].map(d=>base.reduce((sum,i)=>sum+V[find(i)][d],0)/base.length).concat(0);
+ let sixVolumes=0;
+ for(const face of faces)for(const triangle of face.tris){
+  const [a,b,c]=triangle.map(i=>V[i].map((v,d)=>v-centre[d]));
+  sixVolumes+=a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]);
+ }
+ return Math.abs(sixVolumes)/6;
+}
+
+// Area of the base polygon on the ground, in cm² (shoelace formula)
+function floorArea(V,base,find){
+ const corners=base.map(i=>V[find(i)]);
+ return Math.abs(corners.reduce((sum,[x,y],j)=>{
+  const [nextX,nextY]=corners[(j+1)%corners.length];
+  return sum+x*nextY-nextX*y;
+ },0))/2;
+}
+
 // ---------- Flat patterns ----------
 // The longest straight side of a panel that lies on the ground, as a list of corner indices.
 function baseRun(face){
@@ -494,11 +516,28 @@ function draw(){
  const items=[],ink=getComputedStyle(document.body).color;
  const path=ids=>{ctx.beginPath();ids.forEach((i,j)=>{const q=view(V[i]);j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])})};
  const depth=ids=>ids.reduce((t,i)=>t+view(V[i])[2],0)/ids.length;
+ const nearestPanel=new Map(),segmentKey=(a,b)=>Math.min(a,b)+','+Math.max(a,b);
  path([...B,B[0]]);ctx.fillStyle='#7f98a433';ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
  // All panels share the fabric color from the CSS, at 50% opacity ("80")
  const fabricColor=getComputedStyle(document.documentElement).getPropertyValue('--fab').trim()+'80';
- if($('fab').checked)faces.forEach(f=>f.tris.forEach(t=>items.push([depth(t),()=>{path(t);ctx.closePath();ctx.fillStyle=ctx.strokeStyle=fabricColor;ctx.lineWidth=.5;ctx.fill();ctx.stroke()}])));
- const stroke=(ids,w,dash)=>items.push([depth(ids)-2,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
+ if($('fab').checked)faces.forEach(face=>{
+  const panelDepth=depth(face.loop);
+  // remember the nearest panel on each side segment, so that the line is drawn over it
+  face.loop.forEach((i,j)=>{const key=segmentKey(i,face.loop[(j+1)%face.loop.length]);
+   nearestPanel.set(key,Math.min(panelDepth,nearestPanel.get(key)??Infinity))});
+  // All triangles go into one path that is filled once, so no inner edges show
+  items.push([panelDepth,()=>{
+   ctx.beginPath();
+   for(const triangle of face.tris){
+    let [a,b,c]=triangle.map(i=>view(V[i]));
+    // same winding for every triangle, otherwise overlapping ones would cut holes
+    if((b[0]-a[0])*(c[1]-a[1])<(b[1]-a[1])*(c[0]-a[0]))[b,c]=[c,b];
+    ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.closePath();
+   }
+   ctx.fillStyle=fabricColor;ctx.fill();
+  }]);
+ });
+ const stroke=(ids,w,dash)=>items.push([Math.min(depth(ids),nearestPanel.get(segmentKey(...ids))??Infinity)-.1,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
  m.poles.forEach(p=>{for(let j=0;j+1<p.n.length;j++)stroke([p.n[j],p.n[j+1]],3,[])});
  m.hubs.forEach(h=>h.s.forEach(x=>stroke([m.find(h.c),m.find(x.i)],3,[])));
  m.edges.forEach(e=>stroke(e.map(m.find),1.5,[5,4]));
@@ -514,7 +553,15 @@ function build(){
   const m=parse($('src').value);simulate(m);model={m,...fabric(m)};
   const bad=m.poles.flatMap((p,k)=>{let L=0;for(let j=0;j+1<p.full.length;j++)L+=dist(m.X[p.full[j]],m.X[p.full[j+1]]);return Math.abs(L/p.L-1)<.03?[]:[`Pole ${k+1} could not keep its length (${L.toFixed(0)} instead of ${p.L} cm). Check the distances between its ends.`]});
   const h=Math.max(...m.X.map(p=>p[2]));
-  $('msg').textContent=[`Height ${h.toFixed(0)} cm, ${model.faces.length} panels.`,...bad].join('\n');
+  const volume=interiorVolume(model.V,model.faces,m.base,m.find); // cm³
+  const poleLength=m.poles.reduce((sum,pole)=>sum+pole.L,0);     // cm
+  const fabricArea=model.faces.reduce((sum,face)=>sum+face.area,0); // cm², sewing lines only
+  const summary=[`Height ${h.toFixed(0)} cm, ${model.faces.length} panels.`,
+   `Floor area ${(floorArea(model.V,m.base,m.find)/1e4).toFixed(2)} m².`,
+   `Interior volume ${(volume/1e6).toFixed(2)} m³.`,
+   `Total pole length ${(poleLength/100).toFixed(2)} m.`,
+   `Total fabric area ${(fabricArea/1e4).toFixed(2)} m² (without floor or seam allowance).`];
+  $('msg').textContent=[...summary,...bad].join('\n');
   draw();drawPanels();
  }catch(e){$('msg').textContent=e.message}},30);
 }
