@@ -41,6 +41,7 @@ base(A, B, C, D)
 u = pole(A, C, 356)
 v = pole(B, D, 356)
 equality_constraint(mid(u), mid(v))`,
+
 'MH100 2P':`A = anchor(0, 0)
 B = anchor(0, 210)
 C = anchor(40, 230)
@@ -50,6 +51,7 @@ base(A, B, C, D, E)
 u = pole(A, D, 348)
 v = pole(B, E, 348)
 equality_constraint(mid(u), mid(v))`,
+
 'MT500 2P':`A = anchor(0, 0)
 B = anchor(-40, 80)
 C = anchor(0, 210)
@@ -70,6 +72,7 @@ edge(E, g)
 edge(F, g)
 t = pole(f, g, 120)
 equality_constraint(mid(u), mid(t))`,
+
 'MT900 2P':`A = anchor(0, 0)
 B = anchor(-40, 120)
 C = anchor(-10, 205)
@@ -96,6 +99,22 @@ edge(E, h)
 edge(F, h)
 t = pole(g, h, 115)
 equality_constraint(m, mid(t))`,
+
+'X-Mid 2':`A = anchor(0, 0)
+B = anchor(210, 0)
+C = anchor(210, 254)
+D = anchor(0, 254)
+base(A, B, C, D)
+u = trekking_pole(70, 57, 122)
+v = trekking_pole(140, 197, 122)
+edge(u, v)
+edge(A, u)
+edge(B, u)
+edge(D, u)
+edge(B, v)
+edge(C, v)
+edge(D, v)`,
+
 'X-Dome 2': `A = anchor(0, 0)
 B = anchor(0, 220)
 C = anchor(200, 220)
@@ -116,12 +135,13 @@ edge(C, g)
 edge(D, g)
 t = pole(f, g, 150)
 equality_constraint(mid(s), mid(t))`,
-'Tarptent Double Rainbow':`A = anchor(0, 0)
+
+'Double Rainbow':`A = anchor(0, 0)
 B = anchor(0, 224)
-C = anchor(127, 224)
-D = anchor(127, 0)
-E = anchor(63.5, 224)
-F = anchor(63.5, 0)
+C = anchor(128, 224)
+D = anchor(128, 0)
+E = anchor(64, 224)
+F = anchor(64, 0)
 base(A, B, E, C, D, F)
 (u, v, w, x) = 4hub()
 pole(E, u, 165)
@@ -134,7 +154,8 @@ edge(A, g)
 edge(B, g)
 edge(C, h)
 edge(D, h)`,
-'Nemo Hornet 2P':`A = anchor(11, 0)
+
+'Hornet 2P':`A = anchor(11, 0)
 B = anchor(0, 215)
 C = anchor(130, 215)
 D = anchor(119, 0)
@@ -143,21 +164,7 @@ base(A, B, C, D, F)
 (u, v, w) = 3hub()
 pole(B, u, 124)
 pole(C, v, 124)
-pole(F, w, 207)`,
-'Durston X-Mid 2':`// Fly only: 210 x 254 cm, two 122 cm trekking poles
-A = anchor(0, 0)
-B = anchor(210, 0)
-C = anchor(210, 254)
-D = anchor(0, 254)
-base(A, B, C, D)
-// trekking_pole(x, y, height): offset along a diagonal
-u = trekking_pole(70, 57, 122)
-v = trekking_pole(140, 197, 122)
-edge(u, v)
-edge(A, u)
-edge(B, u)
-edge(C, v)
-edge(D, v)`
+pole(F, w, 207)`
 };
 const $=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
@@ -600,13 +607,12 @@ function build(){
   const bad=m.poles.flatMap((p,k)=>{let L=0;for(let j=0;j+1<p.full.length;j++)L+=dist(m.X[p.full[j]],m.X[p.full[j+1]]);return Math.abs(L/p.L-1)<.03?[]:[`Pole ${k+1} could not keep its length (${L.toFixed(0)} instead of ${p.L} cm). Check the distances between its ends.`]});
   const h=Math.max(...m.X.map(p=>p[2]));
   const volume=interiorVolume(model.V,model.faces,m.base,m.find); // cm³
-  const poleLength=m.poles.reduce((sum,pole)=>sum+pole.L,0)
-   +m.trekking.reduce((sum,pole)=>sum+pole.height,0); // cm
+  const poleLength=m.poles.reduce((sum,pole)=>sum+pole.L,0); // cm
   const fabricArea=model.faces.reduce((sum,face)=>sum+face.area,0); // cm², sewing lines only
   const summary=[`Height ${h.toFixed(0)} cm, ${model.faces.length} panels.`,
    `Floor area ${(floorArea(model.V,m.base,m.find)/1e4).toFixed(2)} m².`,
    `Interior volume ${(volume/1e6).toFixed(2)} m³.`,
-   `Total pole length ${(poleLength/100).toFixed(2)} m.`,
+   `Total pole length ${(poleLength/100).toFixed(2)} m (without trekking poles).`,
    `Total fabric area ${(fabricArea/1e4).toFixed(2)} m² (without floor or seam allowance).`];
   $('msg').textContent=[...summary,...bad].join('\n');
   draw();drawPanels();
