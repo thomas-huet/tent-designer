@@ -25,7 +25,7 @@ figure a{color:inherit;text-decoration:none;display:block}figure svg{display:blo
 <details id="ex"><summary>Examples</summary><div id="ex-menu"></div></details></header>
 <div class="top"><div><textarea id="src" spellcheck="false" aria-label="Tent description"></textarea>
 <div class="bar"><button id="go">Build tent</button><span>Ctrl+Enter also builds. Units are cm.</span></div><div id="msg" role="status"></div></div>
-<div><canvas id="cv" aria-label="3D view, drag to rotate"></canvas><div class="bar"><label><input type="checkbox" id="fab" checked> Show fabric</label><span>Drag to rotate, scroll to zoom.</span></div></div></div>
+<div><canvas id="cv" aria-label="3D view, drag to rotate"></canvas><div class="bar"><label><input type="checkbox" id="fab" checked> Show fabric</label><button type="button" id="obj">Export OBJ</button><span>Drag to rotate, scroll to zoom.</span></div></div></div>
 <h2>Panels to cut</h2>
 <div class="bar"><label>Seam allowance (cm) <input type="number" id="sa" value="1.5" min="0" step="0.5"></label><span id="count"></span></div>
 <p>Click a panel to open it as a true-size SVG. Solid line: cut. Dashed line: sew. Grid: 1 cm, heavier every 10 cm.</p>
@@ -556,6 +556,50 @@ async function load(){
  }catch(e){$('msg').textContent='This link is incomplete, so the design could not be read. Ask for the full link.'}
 }
 
+// ---------- OBJ export ----------
+// The model as Wavefront OBJ text, in cm, with Y pointing up (the usual OBJ convention).
+// Panels and floor are faces. Poles and edges are lines.
+function modelOBJ({V,faces,m}){
+ const vertexLines=[],objectLines=[],objNumber=new Map();
+ // OBJ numbers vertices from 1. Only the points that are used get written.
+ const vertex=index=>{
+  if(!objNumber.has(index)){
+   const [x,y,z]=V[index];
+   vertexLines.push(`v ${x.toFixed(3)} ${z.toFixed(3)} ${(-y).toFixed(3)}`);
+   objNumber.set(index,vertexLines.length);
+  }
+  return objNumber.get(index);
+ };
+ const object=name=>objectLines.push(`o ${name}`);
+ const polygon=indices=>objectLines.push('f '+indices.map(vertex).join(' '));
+ const polyline=indices=>objectLines.push('l '+indices.map(vertex).join(' '));
+
+ // Same numbers as in the 3D view and the cutting patterns
+ faces.forEach((face,k)=>{object(`panel_${k+1}`);face.tris.forEach(polygon)});
+
+ // The floor faces downwards, whichever way round base() lists its points
+ const floor=m.base.map(m.find);
+ const signedArea=floor.reduce((sum,i,j)=>{
+  const next=V[floor[(j+1)%floor.length]];
+  return sum+V[i][0]*next[1]-next[0]*V[i][1];
+ },0);
+ object('floor');polygon(signedArea>0?[...floor].reverse():floor);
+
+ m.poles.forEach((pole,k)=>{object(`pole_${k+1}`);polyline(pole.n)});
+ m.trekking.forEach((pole,k)=>{object(`trekking_pole_${k+1}`);polyline([m.find(pole.ground),m.find(pole.tip)])});
+ m.hubs.forEach((hub,k)=>{object(`hub_${k+1}`);hub.s.forEach(arm=>polyline([m.find(hub.c),m.find(arm.i)]))});
+ m.edges.forEach((edge,k)=>{object(`edge_${k+1}`);polyline(edge.map(m.find))});
+
+ return ['# Tent pattern workshop, units: cm',...vertexLines,...objectLines,''].join('\n');
+}
+function exportOBJ(){
+ if(!model)return;
+ const url=URL.createObjectURL(new Blob([modelOBJ(model)],{type:'model/obj'}));
+ const link=document.createElement('a');
+ link.href=url;link.download='tent.obj';link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 // ---------- 3D view ----------
 const cv=$('cv'),ctx=cv.getContext('2d');let model,yaw=-.7,pitch=.45,zoom=1;
 function draw(){
@@ -577,16 +621,19 @@ function draw(){
   // remember the nearest panel on each side segment, so that the line is drawn over it
   face.loop.forEach((i,j)=>{const key=segmentKey(i,face.loop[(j+1)%face.loop.length]);
    nearestPanel.set(key,Math.min(panelDepth,nearestPanel.get(key)??Infinity))});
-  // All triangles go into one path that is filled once, so no inner edges show
+  // A curved panel can be behind itself: we then see the outer side of one part and the inner
+  // side of another. Filling the two sides separately darkens the overlap, like two panels.
+  // Each side is still a single path filled once, so no inner edges show.
   items.push([panelDepth,()=>{
-   ctx.beginPath();
+   const outerSide=new Path2D(),innerSide=new Path2D();
    for(const triangle of face.tris){
-    let [a,b,c]=triangle.map(i=>view(V[i]));
-    // same winding for every triangle, otherwise overlapping ones would cut holes
-    if((b[0]-a[0])*(c[1]-a[1])<(b[1]-a[1])*(c[0]-a[0]))[b,c]=[c,b];
-    ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.closePath();
+    const [a,b,c]=triangle.map(i=>view(V[i]));
+    // the winding on screen tells which side of the fabric faces us
+    const winding=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    const side=winding<0?outerSide:innerSide;
+    side.moveTo(a[0],a[1]);side.lineTo(b[0],b[1]);side.lineTo(c[0],c[1]);side.closePath();
    }
-   ctx.fillStyle=fabricColor;ctx.fill();
+   ctx.fillStyle=fabricColor;ctx.fill(outerSide);ctx.fill(innerSide);
   }]);
  });
  const stroke=(ids,w,dash)=>items.push([Math.min(depth(ids),nearestPanel.get(segmentKey(...ids))??Infinity)-.1,()=>{path(ids);ctx.lineWidth=w;ctx.setLineDash(dash);ctx.strokeStyle=ink;ctx.lineCap='round';ctx.stroke();ctx.setLineDash([])}]);
@@ -622,7 +669,7 @@ let last;
 cv.onpointerdown=e=>{last=e;cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv.onpointercancel=()=>last=null;
 cv.onpointermove=e=>{if(!last)return;yaw+=(e.clientX-last.clientX)*.01;pitch=Math.max(-.1,Math.min(1.57,pitch+(e.clientY-last.clientY)*.01));last=e;draw()};
 cv.onwheel=e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*.001);draw()};
-$('go').onclick=build;$('fab').onchange=draw;$('sa').oninput=drawPanels;$('src').oninput=save;onhashchange=load;onresize=draw;
+$('go').onclick=build;$('obj').onclick=exportOBJ;$('fab').onchange=draw;$('sa').oninput=drawPanels;$('src').oninput=save;onhashchange=load;onresize=draw;
 // One menu button per example
 for(const [exampleName,description] of Object.entries(EXAMPLES)){
  const button=document.createElement('button');
