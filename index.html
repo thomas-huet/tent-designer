@@ -100,6 +100,26 @@ edge(F, h)
 t = pole(g, h, 115)
 equality_constraint(m, mid(t))`,
 
+'MT900 Tunnel 3P':`A = anchor(0, 0)
+B = anchor(-17, 90)
+C = anchor(-27, 210)
+D = anchor(0, 320)
+E = anchor(40, 380)
+F = anchor(96, 380)
+G = anchor(136, 320)
+H = anchor(163, 210)
+I = anchor(153, 90)
+J = anchor(136, 0)
+base(A, B, C, D, E, F, G, H, I, J)
+pole(B, I, 260)
+pole(C, H, 317)
+pole(D, G, 260)
+x = trekking_pole(0, 0, 40)
+y = trekking_pole(136, 0, 40)
+edge(A, x)
+edge(x, y)
+edge(J, y)`,
+
 'X-Mid 2':`A = anchor(0, 0)
 B = anchor(210, 0)
 C = anchor(210, 254)
@@ -181,6 +201,7 @@ function parse(src){
   const tk=line.match(/[234]hub\b|[A-Za-z_]\w*|-?\d+(\.\d+)?|\S/g);let k=0;
   const eat=c=>{if(tk[k++]!==c)fail('expected "'+c+'"')};
   const pt=v=>v&&v.i!==undefined?v:fail('expected a point');
+  const def=(n,v)=>{n in env?fail('name "'+n+'" already defined'):env[n]=v};
   function expr(){
    const t=tk[k++];if(t===undefined)fail('line ends too early');
    if(/^-?\d+(\.\d+)?$/.test(t))return +t;
@@ -206,7 +227,7 @@ function parse(src){
   let lhs=null;
   if(line.includes('=')){lhs=line.split('=')[0].match(/\w+/g);k=tk.indexOf('=')+1}
   const v=expr();if(k<tk.length)fail('unexpected "'+tk[k]+'"');
-  if(lhs)Array.isArray(v)?lhs.forEach((n,j)=>env[n]=v[j]):env[lhs[0]]=v;
+  if(lhs)Array.isArray(v)?lhs.forEach((n,j)=>def(n,v[j])):def(lhs[0],v);
  });
  if(!poles.length&&!trekking.length)throw Error('Add at least one pole.');
  if(!base)base=P.map((_,i)=>i).filter(i=>fix[i]&&P[i][2]===0&&!trekking.some(t=>t.ground===i));
